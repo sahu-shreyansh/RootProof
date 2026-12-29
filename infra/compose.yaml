@@ -3,6 +3,9 @@
 services:
   postgres:
     image: postgres:17-alpine
+    # Error lines are left out of the log: they quote statements and values, such as a
+    # customer's name. Startup messages and crashes are still written.
+    command: ["postgres", "-c", "log_min_messages=log"]
     environment:
       POSTGRES_USER: shoplab
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shoplab-local}
