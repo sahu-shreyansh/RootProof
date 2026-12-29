@@ -5,6 +5,7 @@ import Link from "next/link";
 import type { Product } from "@/lib/api";
 import { formatPaise } from "@/lib/money";
 import { useApi } from "@/lib/use-api";
+import { AddToCart } from "./add-to-cart";
 import styles from "./product-details.module.css";
 import { EmptyNote, ErrorNote, Loading } from "./status";
 
@@ -32,6 +33,7 @@ export function ProductDetails({ id }: { id: string }) {
       <p className={styles.price}>{formatPaise(data.price)}</p>
       <p>{data.description}</p>
       <p className={styles.stock}>{stockLabel(data.stock)}</p>
+      {data.stock > 0 && <AddToCart product={data} />}
     </article>
   );
 }

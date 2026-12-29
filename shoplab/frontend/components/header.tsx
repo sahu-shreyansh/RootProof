@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 
+import { AccountLinks } from "./account-links";
 import styles from "./header.module.css";
 import { Notice } from "./notice";
 import { SearchBox } from "./search-box";
@@ -16,6 +17,7 @@ export function Header() {
         <Suspense>
           <SearchBox />
         </Suspense>
+        <AccountLinks />
       </div>
     </header>
   );

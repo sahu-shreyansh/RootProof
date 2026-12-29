@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 
 import type { ApiError } from "@/lib/api";
@@ -17,6 +18,15 @@ export function ErrorNote({ error, retry }: { error: ApiError; retry: () => void
       <p>{error.message}</p>
       <button onClick={retry}>Try again</button>
     </div>
+  );
+}
+
+/** Shown when the API answers 401. `next` is where to return after signing in. */
+export function SignInNote({ next }: { next: string }) {
+  return (
+    <EmptyNote title="Please sign in">
+      <Link href={`/sign-in?next=${encodeURIComponent(next)}`}>Sign in to continue</Link>
+    </EmptyNote>
   );
 }
 

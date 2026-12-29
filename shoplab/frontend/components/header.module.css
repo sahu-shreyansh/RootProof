@@ -40,3 +40,19 @@
   flex: 1;
   min-width: 0;
 }
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  margin-left: auto;
+}
+
+.links span {
+  overflow-wrap: anywhere;
+}
+
+.links button {
+  padding: 0;
+}
