@@ -56,12 +56,12 @@ Not tested:
 
 ## Week 2
 
-Done: `B000` to `B005` are planted behind flags. `shoplab/bugs/by-hand.md` says how to see each.
+Done: `B000` to `B005` are planted behind flags. `shoplab/bugs/by-hand.md` says how to see each,
+and `shoplab/bugs/` holds a ground-truth record for `B001` to `B005`.
 
 ## Next, in order
 
-1. The rest of week 2, starting with a ground-truth record for each bug in `shoplab/bugs/`. Its
-   `planted_in` is the commit named "Add B00x".
+1. The scripted journeys and the ShopLab reset command.
 
 Notes on the frontend:
 
