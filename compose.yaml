@@ -1,0 +1,7 @@
+# The whole stack: docker compose up
+name: rootproof
+include:
+  - path: infra/compose.yaml
+    project_directory: .
+  - path: shoplab/compose.yaml
+    project_directory: .

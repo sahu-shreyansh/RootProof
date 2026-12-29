@@ -1,0 +1,74 @@
+# ShopLab, the demo shop.
+x-backend: &backend
+  image: shoplab-backend
+  build:
+    context: .
+    dockerfile: shoplab/backend/Dockerfile
+  restart: unless-stopped
+
+x-env: &env
+  RELEASE_VERSION: ${RELEASE_VERSION:-0.1.0}
+  ENVIRONMENT: ${ENVIRONMENT:-staging}
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+  DATABASE_URL: postgresql://shoplab:${POSTGRES_PASSWORD:-shoplab-local}@postgres:5432/shoplab
+  REDIS_URL: redis://redis:6379/0
+  PAYMENTS_URL: http://payments:8001
+  FLAGS_URL: http://flags:8002
+  PAYMENT_TIMEOUT_S: ${PAYMENT_TIMEOUT_S:-5}
+
+x-python-healthcheck: &healthcheck
+  interval: 5s
+  retries: 20
+
+services:
+  shoplab-seed:
+    <<: *backend
+    restart: "no"
+    command: python -m shoplab.common.seed
+    environment: *env
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *backend
+    command: uvicorn shoplab.api.main:app --host 0.0.0.0 --port 8000
+    environment: *env
+    ports: ["127.0.0.1:8000:8000"]
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/healthz')"]
+    depends_on:
+      shoplab-seed: { condition: service_completed_successfully }
+      payments: { condition: service_healthy }
+      flags: { condition: service_healthy }
+
+  payments:
+    <<: *backend
+    command: uvicorn shoplab.payments.main:app --host 0.0.0.0 --port 8001
+    environment:
+      <<: *env
+      PAYMENTS_MODE: ${PAYMENTS_MODE:-succeed}
+      PAYMENTS_DELAY_MS: ${PAYMENTS_DELAY_MS:-0}
+    ports: ["127.0.0.1:8001:8001"]
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8001/healthz')"]
+
+  flags:
+    <<: *backend
+    command: uvicorn shoplab.flags.main:app --host 0.0.0.0 --port 8002
+    environment: *env
+    ports: ["127.0.0.1:8002:8002"]
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8002/healthz')"]
+    depends_on:
+      redis: { condition: service_healthy }
+
+  worker:
+    <<: *backend
+    command: python -m shoplab.worker.main
+    environment: *env
+    depends_on:
+      redis: { condition: service_healthy }
+      shoplab-seed: { condition: service_completed_successfully }

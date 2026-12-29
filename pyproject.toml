@@ -1,0 +1,28 @@
+[project]
+name = "rootproof-workspace"
+version = "0.1.0"
+description = "Workspace root for Rootproof and ShopLab"
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.uv.workspace]
+members = ["shoplab/backend"]
+
+[dependency-groups]
+dev = ["pre-commit>=4", "pytest>=9", "ruff>=0.17"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "S", "SIM"]
+# FastAPI declares dependencies in argument defaults.
+ignore = ["B008"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/*" = ["S"]
+"scripts/*" = ["S"]
+
+[tool.pytest.ini_options]
+testpaths = ["shoplab/backend/tests"]

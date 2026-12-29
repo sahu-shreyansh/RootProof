@@ -1,0 +1,76 @@
+# Shared services: storage and telemetry.
+# Ports listen on localhost only. The default passwords are for local use; .env overrides them.
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: shoplab
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shoplab-local}
+      POSTGRES_DB: shoplab
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    healthcheck:
+      # -h: the server first starts on a socket only, while it sets up the database.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "shoplab"]
+      interval: 3s
+      retries: 20
+
+  redis:
+    image: redis:8-alpine
+    ports: ["127.0.0.1:6379:6379"]
+    volumes: ["redis:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 20
+
+  # MinIO stopped publishing images in 2025. This is a maintained fork; see docs/decisions.md.
+  minio:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    command: server /data --console-address :9001
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-rootproof}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-rootproof-local}
+    ports: ["127.0.0.1:9000:9000", "127.0.0.1:9001:9001"]
+    volumes: ["minio:/data"]
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      retries: 20
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    volumes: ["./infra/otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro"]
+    ports: ["127.0.0.1:4318:4318"]
+    depends_on: [tempo, loki]
+
+  tempo:
+    image: grafana/tempo:3.1.2
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes: ["./infra/tempo.yaml:/etc/tempo.yaml:ro", "tempo:/var/tempo"]
+    ports: ["127.0.0.1:3200:3200"]
+
+  loki:
+    image: grafana/loki:3.7.11
+    command: ["-config.file=/etc/loki.yaml"]
+    volumes: ["./infra/loki.yaml:/etc/loki.yaml:ro", "loki:/loki"]
+    ports: ["127.0.0.1:3100:3100"]
+
+  grafana:
+    image: grafana/grafana:13.4.1
+    environment:
+      # No sign-in, because the port is reachable only from this machine.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    volumes: ["./infra/grafana/datasources.yaml:/etc/grafana/provisioning/datasources/rootproof.yaml:ro"]
+    ports: ["127.0.0.1:3001:3000"]
+    depends_on: [tempo, loki]
+
+volumes:
+  postgres:
+  redis:
+  minio:
+  tempo:
+  loki:
