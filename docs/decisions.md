@@ -11,3 +11,4 @@ One line each, newest last.
 | 2026-12-29 | If the flag service can't be reached, the request fails | Treating a flag as off when it is on would silently spoil a benchmark run. |
 | 2026-12-29 | The orders worker is RQ's `SimpleWorker`, with no fork per job | Telemetry keeps exporting between jobs, and the memory-leak bug planned for v3 needs a long-lived process. |
 | 2026-12-29 | `docs/spec.md` leaves out the pitch, job-search and personal-plan parts of the original | This repo is public. |
+| 2026-12-29 | `main` requires a pull request and all three CI checks, for admins too, with no force pushes and no reviewer approval | A failing check must block a merge, and there is one developer, so nobody else can approve. |

@@ -7,10 +7,10 @@ Work continues in Claude Code. Delete this file when week 1 is finished.
 
 | Task | State | Left to do |
 | --- | --- | --- |
-| Windows setup (WSL2, Docker, tools) | Not known | By hand, on the laptop |
-| Public repo, layout, README, licence | Files done | First push |
+| Windows setup (WSL2, Docker, tools) | Docker and tools work, Ubuntu not installed | `wsl --install -d Ubuntu`, then clone to `~/code` |
+| Public repo, layout, README, licence | Done | |
 | `CLAUDE.md`, `docs/spec.md`, `docs/decisions.md` | Done | |
-| CI and secret scanning | Written, never run on GitHub | Push, then see the checks pass. Require them on `main` in the branch protection settings, or a failing pull request can still be merged. Open a pull request with a fake key to prove it is blocked |
+| CI and secret scanning | Done: all checks pass, `main` requires them, and pull request #1 with a fake key was blocked | |
 | Docker Compose base | Done | |
 | ShopLab API, schema and seed data | Done | |
 | ShopLab frontend (Next.js) | **Not started** | All of it |
@@ -33,22 +33,25 @@ Tested in a Linux container with Docker:
 - Grafana reaches both Tempo and Loki.
 - The gitleaks version that CI uses reports a planted fake key, and finds nothing in these files.
 
+Tested later on 2026-12-29:
+
+- Windows without WSL2: `make setup`, `make up` (a plain image build), `make test`, `make lint` and
+  `make smoke` passed. The tests took 440 s, against 13 s in a Linux container, because traffic
+  from Windows into Docker is slow.
+- GitHub Actions and the pre-commit hook.
+
 Not tested:
 
-- Anything on Windows or WSL2.
-- The GitHub Actions workflow and the pre-commit hook.
-- A plain `docker compose build`. The image was built from the same Dockerfile, but with extra
-  proxy settings that the cloud container needed.
+- Anything inside WSL2.
 - Clicking from a trace to its logs, and back, in the Grafana screens.
 
 ## Next, in order
 
-1. `make setup`, `make up`, `make test`, `make smoke`. Fix whatever differs on this machine.
-2. First push, then the CI task above.
-3. The frontend: sign-up, search, product, cart, checkout and order history. Done when a full
+1. Install Ubuntu in WSL2 and move the work to `~/code/rootproof`.
+2. The frontend: sign-up, search, product, cart, checkout and order history. Done when a full
    purchase works in the browser.
-4. `docs/shoplab.md`.
-5. `docs/design/v1.md`.
+3. `docs/shoplab.md`.
+4. `docs/design/v1.md`.
 
 Notes for the frontend:
 
