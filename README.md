@@ -14,6 +14,8 @@ The plan is in [docs/spec.md](docs/spec.md).
 
 ## Run ShopLab
 
+ShopLab is deliberately buggy and must never be reachable from outside this machine.
+
 You need Docker, [uv](https://docs.astral.sh/uv/), Node 24 and `make`. On Windows, use WSL2 and keep
 the repo in the Linux filesystem (for example `~/code`), not under `/mnt/c`.
 
