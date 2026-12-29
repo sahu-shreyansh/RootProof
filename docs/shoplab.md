@@ -64,11 +64,14 @@ queued, or when the refund of an out-of-stock order fails. Nothing retries it.
 | ID | State |
 | --- | --- |
 | `B000` | Wiring check, not a bug: shows a notice on the storefront |
-| `B001` to `B005` | Reserved. Not planted, so they can't be switched on |
+| `B001` to `B005` | Planted bugs. See [`shoplab/bugs/`](../shoplab/bugs/) |
 
 `GET /flags` lists them, `PUT /flags/{id}` switches one and `POST /flags/reset` turns all off.
-Shop code asks for a flag by ID on every use ([`flags.py`](../shoplab/backend/shoplab/common/flags.py)),
-so a switch applies to the next request. If the flag service can't be reached, the request fails.
+Shop code, in the backend ([`flags.py`](../shoplab/backend/shoplab/common/flags.py)) and on the
+frontend's server ([`flags.ts`](../shoplab/frontend/lib/flags.ts)), asks for a flag by ID on every
+use, so a switch applies to the next request. If the flag service can't be reached, the request
+fails. The browser is never told of a flag. Every read is a plain `if`/`else`, which tests check.
+The behaviour described on this page is the behaviour with all flags off.
 
 ## Telemetry
 
@@ -87,6 +90,11 @@ the flag service send nothing, and flag reads are kept out of traces and logs.
   line numbers and no frames from the flag reader
   ([`tracebacks.py`](../shoplab/backend/shoplab/common/tracebacks.py)). A failed flag read
   says only that the configuration service is unavailable.
+- **Database errors.** Error messages from the database can quote values, so a failed call raises
+  `DatabaseError` with the kind of error and its SQLSTATE
+  ([`db.py`](../shoplab/backend/shoplab/common/db.py)). Database spans carry no error message,
+  and their SQL stops at its first quote. PostgreSQL's own log leaves out error lines
+  ([`infra/compose.yaml`](../infra/compose.yaml)).
 - **Business IDs.** Spans carry `user.id` and `order.id` where known. No names, emails or
   addresses are logged.
 - **Release and environment.** Every span and log line carries the service's `service.version`

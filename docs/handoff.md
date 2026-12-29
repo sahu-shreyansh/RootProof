@@ -17,7 +17,7 @@ Work continues in Claude Code. Delete this file when week 1 is finished.
 | Mock payment provider | Done | |
 | Orders worker | Done | |
 | OpenTelemetry to Tempo and Loki | Done | |
-| Bug flag service | Done | The bugs themselves are week 2 |
+| Bug flag service | Done | |
 | Cloud VM | Postponed | Week 2 doesn't need it. Needs an account; the same `make up` should work there |
 | `docs/shoplab.md` | Done | |
 | `docs/design/v1.md` | Done: reviewed | |
@@ -54,11 +54,14 @@ Not tested:
 
 - Clicking from a log line back to its trace, in the Grafana screens.
 
+## Week 2
+
+Done: `B000` to `B005` are planted behind flags. `shoplab/bugs/by-hand.md` says how to see each.
+
 ## Next, in order
 
-1. Before planting the apostrophe bug: decide how to keep database error messages and SQL text
-   out of logs and spans. Both can contain a customer's name, and that bug will trigger exactly
-   that. Exception messages are now exported as they are, except the flag reader's.
+1. The rest of week 2, starting with a ground-truth record for each bug in `shoplab/bugs/`. Its
+   `planted_in` is the commit named "Add B00x".
 
 Notes on the frontend:
 
@@ -74,3 +77,5 @@ Notes on the frontend:
 - The mock payment provider keeps charges in memory, so a restart forgets them.
 - A crash while a service is still importing, before telemetry is set up, prints an ordinary
   Python traceback to `docker compose logs`. No flag is read at that stage.
+- PostgreSQL logs no error lines, to keep customers' names out of its log. To debug a query,
+  drop `log_min_messages` from `infra/compose.yaml` for a while, using made-up data only.
