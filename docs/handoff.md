@@ -20,7 +20,7 @@ Work continues in Claude Code. Delete this file when week 1 is finished.
 | Bug flag service | Done | The bugs themselves are week 2 |
 | Cloud VM | Not started | Needs an account. The same `make up` should work there |
 | `docs/shoplab.md` | Done | |
-| `docs/design/v1.md` | **Not started** | Settle the questions below. Review it before week 2 |
+| `docs/design/v1.md` | Written, in review | Review it before week 2, including its choices to check |
 
 ## What was tested, and what was not
 
@@ -52,7 +52,8 @@ Not tested:
 
 ## Next, in order
 
-1. `docs/design/v1.md`.
+1. Review `docs/design/v1.md`.
+2. Before the first flag branch: stop flag checks reaching tracebacks (see the design).
 
 Notes on the frontend:
 
@@ -62,26 +63,9 @@ Notes on the frontend:
   `make wipe` and then `make up` starts afresh.
 - The Playwright version is in both `package.json` and the `Makefile`. Change them together.
 
-## Questions the v1 design must settle
-
-The spec is unclear or contradicts itself on these.
-
-1. **How does an agent switch off a suspected cause without being told the answer?** A tool that
-   lists flags names the bugs. One option: the agent names the file and function it suspects,
-   and the server switches the flag there, or answers that there is none.
-2. **What must an agent not see?** `shoplab/bugs/`, `bench/` and the flag registry hold the
-   answers. `repo.locate` has to exclude them. An agent working in a clone of this repo could
-   still open them, so benchmark runs need a workspace without them.
-3. **How do findings per environment become one outcome label?** A case can be verified in
-   staging and unverified in production. One option: the label is the strongest finding and is
-   always shown with its environment.
-4. **`browser.explore` or low-level browser tools?** The tool list names `browser.explore`, but
-   Rootproof makes no model calls, so only navigate, click, type, snapshot and screenshot fit.
-5. **Tool names.** The spec writes `case.create`. MCP allows dots, but some hosts, such as
-   Cursor, have trouble with them. `case_create` is safer.
-6. **Table name.** `case` is a reserved word in SQL. `cases` avoids quoting it everywhere.
-
 ## Known limits of the shop
 
 - If Redis is down at the moment an order is paid, the order stays pending and nothing retries it.
 - The mock payment provider keeps charges in memory, so a restart forgets them.
+- A failed flag read puts the flag's URL, and a traceback with the check's source line, into logs
+  and spans. Only the wiring flag `B000` is affected so far.
