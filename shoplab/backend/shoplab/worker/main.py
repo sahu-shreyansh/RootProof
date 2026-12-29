@@ -11,7 +11,7 @@ from rq.job_lifecycle import call_exception_handlers
 from rq.serializers import JSONSerializer
 
 from shoplab.common import telemetry
-from shoplab.common.queue import orders_queue
+from shoplab.common.queue import heartbeat, orders_queue
 
 log = logging.getLogger("shoplab.worker")
 
@@ -22,6 +22,10 @@ class ShopWorker(SimpleWorker):
     RQ's own report writes the traceback, source lines and all, into the message, and logs
     the job's arguments beside it.
     """
+
+    def work(self, *args, **kwargs):
+        with heartbeat(self.connection, self.name):
+            return super().work(*args, **kwargs)
 
     def handle_exception(self, job, *exc_info):
         try:

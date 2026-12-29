@@ -5,8 +5,8 @@ import os
 _PARAMS = {"n": 2**14, "r": 8, "p": 1}
 
 
-def hash_password(password: str) -> str:
-    salt = os.urandom(16)
+def hash_password(password: str, salt: bytes | None = None) -> str:
+    salt = salt or os.urandom(16)
     return f"{salt.hex()}:{hashlib.scrypt(password.encode(), salt=salt, **_PARAMS).hex()}"
 
 

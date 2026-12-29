@@ -48,7 +48,8 @@ def config_from_env() -> Config:
 
 telemetry.setup("shoplab-payments")
 app = FastAPI(title="ShopLab mock payments")
-telemetry.instrument_app(app)
+# /config is how a test sets the provider up, which no investigator should see.
+telemetry.instrument_app(app, quiet="/config")
 
 config = config_from_env()
 charges: dict[str, Charge] = {}
@@ -75,6 +76,17 @@ def set_config(new: Config) -> Config:
 @app.post("/config/reset")
 def reset_config() -> Config:
     return set_config(config_from_env())
+
+
+@app.get("/config/charges")
+def list_charges() -> list[Charge]:
+    return list(charges.values())
+
+
+@app.delete("/config/charges", status_code=204)
+def clear_charges() -> None:
+    with lock:
+        charges.clear()
 
 
 @app.post("/charges")

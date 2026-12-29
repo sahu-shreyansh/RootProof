@@ -2,6 +2,7 @@
 
 import logging
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 from psycopg import Connection
@@ -13,6 +14,9 @@ log = logging.getLogger("shoplab.seed")
 
 # Test accounts on a public demo shop, so this password is not a secret.
 SEED_PASSWORD = "shoplab-demo"  # noqa: S105
+# Fixed, so that two seeded databases are identical row for row.
+SEED_SALT = b"shoplab-seed"
+SEED_TIME = datetime(2026, 1, 1, tzinfo=UTC)
 
 USERS = [
     ("u_asha", "asha@shoplab.test", "Asha Rao"),
@@ -51,11 +55,17 @@ COUPONS = [
 
 def create_and_fill(conn: Connection) -> None:
     conn.execute(Path(__file__).with_name("schema.sql").read_text())
-    password_hash = hash_password(SEED_PASSWORD)
+    fill(conn)
+
+
+def fill(conn: Connection) -> None:
+    """Put the seed rows into empty tables."""
+    password_hash = hash_password(SEED_PASSWORD, SEED_SALT)
     with conn.cursor() as cur:
         cur.executemany(
-            "INSERT INTO users (id, email, name, password_hash) VALUES (%s, %s, %s, %s)",
-            [(*user, password_hash) for user in USERS],
+            """INSERT INTO users (id, email, name, password_hash, created_at)
+               VALUES (%s, %s, %s, %s, %s)""",
+            [(*user, password_hash, SEED_TIME) for user in USERS],
         )
         cur.executemany("INSERT INTO products VALUES (%s, %s, %s, %s, %s, %s)", PRODUCTS)
         cur.executemany("INSERT INTO coupons VALUES (%s, %s, %s, %s, %s)", COUPONS)
