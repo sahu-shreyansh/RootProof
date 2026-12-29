@@ -5,11 +5,14 @@ Two values must be on every span and every log line:
 * the release version, as the ``service.version`` resource attribute;
 * the request ID, as ``request.id``. The API creates it and puts it in OpenTelemetry
   baggage, which travels with the trace context over HTTP and through the job queue.
+
+Tracebacks leave here without source text or line numbers: see ``tracebacks.py``.
 """
 
 import json
 import logging
 import sys
+import threading
 import time
 import uuid
 from collections.abc import Iterator
@@ -27,10 +30,11 @@ from opentelemetry.instrumentation.psycopg import PsycopgInstrumentor
 from opentelemetry.sdk.logs import LoggerProvider
 from opentelemetry.sdk.logs.export import BatchLogRecordProcessor
 from opentelemetry.sdk.resources import Resource
-from opentelemetry.sdk.trace import Span, SpanProcessor, TracerProvider
-from opentelemetry.sdk.trace.export import BatchSpanProcessor
+from opentelemetry.sdk.trace import Event, ReadableSpan, Span, SpanProcessor, TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
+from opentelemetry.trace import Status
 
-from shoplab.common import settings
+from shoplab.common import settings, tracebacks
 
 REQUEST_ID = "request.id"
 
@@ -74,6 +78,72 @@ class RequestIdLogFilter(logging.Filter):
         return True
 
 
+class CleanExceptionFilter(logging.Filter):
+    """Replaces an exception on a log record with fields that hold no source text."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.exc_info and (error := record.exc_info[1]) is not None:
+            setattr(record, "exception.type", type(error).__name__)
+            setattr(record, "exception.message", tracebacks.clean(str(error)))
+            setattr(record, "exception.stacktrace", tracebacks.from_exception(error))
+        record.exc_info = record.exc_text = record.stack_info = None
+        # Some libraries format a traceback themselves and log it as the message.
+        if isinstance(record.msg, str):
+            try:
+                message = record.getMessage()
+            except Exception:
+                return True  # bad arguments: logging reports that itself
+            if (cleaned := tracebacks.clean(message)) != message:
+                record.msg, record.args = cleaned, None
+        return True
+
+
+class CleaningSpanExporter(SpanExporter):
+    """Cleans tracebacks on every span on its way out, whoever recorded them."""
+
+    def __init__(self, exporter: SpanExporter) -> None:
+        self.exporter = exporter
+
+    def export(self, spans):
+        return self.exporter.export([_clean_span(span) for span in spans])
+
+    def shutdown(self) -> None:
+        self.exporter.shutdown()
+
+    def force_flush(self, timeout_millis: int = 30_000) -> bool:
+        return self.exporter.force_flush(timeout_millis)
+
+
+def _clean_event(event: Event) -> Event:
+    attributes = {
+        key: tracebacks.clean(value)
+        if key.startswith("exception.") and type(value) is str
+        else value
+        for key, value in (event.attributes or {}).items()
+    }
+    return Event(event.name, attributes, event.timestamp)
+
+
+def _clean_span(span: ReadableSpan) -> ReadableSpan:
+    status = span.status
+    if status.description:
+        status = Status(status.status_code, tracebacks.clean(status.description))
+    return ReadableSpan(
+        name=span.name,
+        context=span.context,
+        parent=span.parent,
+        resource=span.resource,
+        attributes=span.attributes,
+        events=[_clean_event(event) for event in span.events],
+        links=span.links,
+        kind=span.kind,
+        status=status,
+        start_time=span.start_time,
+        end_time=span.end_time,
+        instrumentation_scope=span.instrumentation_scope,
+    )
+
+
 class JsonFormatter(logging.Formatter):
     """One JSON object per line on stdout, for ``docker compose logs``."""
 
@@ -86,6 +156,10 @@ class JsonFormatter(logging.Formatter):
         "http_path",
         "http_status",
         "duration_ms",
+        "job_id",
+        "exception.type",
+        "exception.message",
+        "exception.stacktrace",
     )
 
     def format(self, record: logging.LogRecord) -> str:
@@ -99,8 +173,6 @@ class JsonFormatter(logging.Formatter):
         if span.is_valid:
             line["trace_id"] = trace.format_trace_id(span.trace_id)
         line |= {f: getattr(record, f) for f in self.FIELDS if hasattr(record, f)}
-        if record.exc_info:
-            line["exception"] = self.formatException(record.exc_info)
         return json.dumps(line)
 
 
@@ -112,6 +184,12 @@ class MessageFormatter(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         return record.getMessage()
+
+
+def _log_crash(error) -> None:
+    """Stands in for Python's own report of an uncaught error, which prints source lines."""
+    if not issubclass(error[0], SystemExit):
+        logging.getLogger("shoplab.crash").critical("uncaught error", exc_info=error)
 
 
 def setup(service: str) -> None:
@@ -132,7 +210,7 @@ def setup(service: str) -> None:
     traces.add_span_processor(RequestIdSpanProcessor())
     if settings.OTLP_ENDPOINT:
         traces.add_span_processor(
-            BatchSpanProcessor(OTLPSpanExporter(), schedule_delay_millis=1000)
+            BatchSpanProcessor(CleaningSpanExporter(OTLPSpanExporter()), schedule_delay_millis=1000)
         )
         logs = LoggerProvider(resource=resource)
         logs.add_log_record_processor(
@@ -146,10 +224,21 @@ def setup(service: str) -> None:
 
     for handler in handlers:
         handler.addFilter(RequestIdLogFilter())
+        handler.addFilter(CleanExceptionFilter())
     logging.basicConfig(level=logging.INFO, handlers=handlers, force=True)
+    # uvicorn has handlers of its own, which would print tracebacks with their source lines.
+    for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
+        logger = logging.getLogger(name)
+        logger.handlers.clear()
+        logger.propagate = True
     # Our own middleware logs each request, with the request ID.
     logging.getLogger("uvicorn.access").disabled = True
     logging.getLogger("httpx").setLevel(logging.WARNING)
+
+    sys.excepthook = lambda *error: _log_crash(error)
+    threading.excepthook = lambda args: _log_crash(
+        (args.exc_type, args.exc_value, args.exc_traceback)
+    )
 
     PsycopgInstrumentor().instrument()
     HTTPXClientInstrumentor().instrument()
@@ -236,11 +325,17 @@ def inject() -> dict[str, str]:
 
 
 @contextmanager
-def continue_trace(name: str, carrier: dict[str, str]) -> Iterator[None]:
-    """Run a block as a span in the trace that ``carrier`` came from."""
+def trace_context(carrier: dict[str, str]) -> Iterator[None]:
+    """Run a block with the trace and request ID that ``carrier`` came from."""
     token = context.attach(propagate.extract(carrier))
     try:
-        with tracer.start_as_current_span(name, kind=trace.SpanKind.CONSUMER):
-            yield
+        yield
     finally:
         context.detach(token)
+
+
+@contextmanager
+def continue_trace(name: str, carrier: dict[str, str]) -> Iterator[None]:
+    """Run a block as a span in the trace that ``carrier`` came from."""
+    with trace_context(carrier), tracer.start_as_current_span(name, kind=trace.SpanKind.CONSUMER):
+        yield

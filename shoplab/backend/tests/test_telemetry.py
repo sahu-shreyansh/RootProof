@@ -78,7 +78,8 @@ def test_unhandled_error_returns_the_request_id_and_is_logged(monkeypatch, recor
     response = TestClient(app).get("/products")
     assert response.status_code == 500
     assert response.json()["request_id"] == response.headers["x-request-id"]
-    assert any(r.getMessage() == "unhandled error" and r.exc_info for r in records)
+    failed = next(r for r in records if r.getMessage() == "unhandled error")
+    assert getattr(failed, "exception.type") == "RuntimeError"
 
 
 def test_duplicate_sign_up_keeps_the_email_out_of_spans(api):

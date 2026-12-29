@@ -16,13 +16,24 @@ from opentelemetry.instrumentation.utils import suppress_instrumentation
 from shoplab.common import settings
 
 
+class ConfigUnavailable(RuntimeError):
+    """A flag could not be read. The message names no flag, because it reaches telemetry."""
+
+
 @cache
 def _client() -> httpx.Client:
     return httpx.Client(base_url=settings.FLAGS_URL, timeout=2)
 
 
 def is_on(flag_id: str) -> bool:
-    with suppress_instrumentation():
-        response = _client().get(f"/flags/{flag_id}")
-    response.raise_for_status()
-    return response.json()["enabled"]
+    try:
+        with suppress_instrumentation():
+            response = _client().get(f"/flags/{flag_id}")
+        response.raise_for_status()
+        enabled = response.json()["enabled"]
+    except Exception:
+        enabled = None
+    if not isinstance(enabled, bool):
+        # Raised outside the except block, so the cause is not chained: it names the flag.
+        raise ConfigUnavailable("configuration service unavailable")
+    return enabled
