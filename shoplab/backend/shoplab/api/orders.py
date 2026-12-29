@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from shoplab.api.auth import CurrentUser
 from shoplab.api.cart import price_cart
-from shoplab.common import db, payments_client, telemetry
+from shoplab.common import db, flags, payments_client, telemetry
 from shoplab.common.queue import enqueue_confirmation
 
 log = logging.getLogger("shoplab.orders")
@@ -117,16 +117,26 @@ def checkout(body: Checkout, user: CurrentUser) -> Order:
     ids = {"order_id": order_id, "user_id": user.id}
     log.info("order placed", extra=ids)
 
-    outcome = payments_client.charge(order_id, total)
-    if outcome != "paid":
-        _mark_failed(order_id, user.id)
-        log.warning("order payment %s", outcome, extra=ids)
-        raise HTTPException(
-            402 if outcome == "declined" else 502,
-            "Your payment was declined. You haven't been charged."
-            if outcome == "declined"
-            else "We couldn't reach the payment provider. Your cart is saved, so please try again.",
-        )
+    if flags.is_on("B001"):
+        outcome = payments_client.charge(order_id, total)
+        if outcome == "declined":
+            _mark_failed(order_id, user.id)
+            log.warning("order payment %s", outcome, extra=ids)
+            raise HTTPException(402, "Your payment was declined. You haven't been charged.")
+        if outcome == "unavailable":
+            return _load(order_id, user.id)
+    else:
+        outcome = payments_client.charge(order_id, total)
+        if outcome != "paid":
+            _mark_failed(order_id, user.id)
+            log.warning("order payment %s", outcome, extra=ids)
+            raise HTTPException(
+                402 if outcome == "declined" else 502,
+                "Your payment was declined. You haven't been charged."
+                if outcome == "declined"
+                else "We couldn't reach the payment provider. "
+                "Your cart is saved, so please try again.",
+            )
 
     with db.transaction() as conn:
         conn.execute(

@@ -1,5 +1,6 @@
 import pytest
 from conftest import flags_client, payments_http
+from shoplab.flags.registry import FLAGS, Flag
 from shoplab.payments.main import config_from_env
 
 
@@ -11,8 +12,9 @@ def test_flag_changes_the_next_request(api):
     assert api.get("/storefront").json() == {"notice": None}
 
 
-def test_flag_for_a_bug_that_is_not_planted_cannot_be_switched_on():
-    assert flags_client.put("/flags/B001", json={"enabled": True}).status_code == 409
+def test_flag_for_a_bug_that_is_not_planted_cannot_be_switched_on(monkeypatch):
+    monkeypatch.setitem(FLAGS, "B900", Flag("B900", "Example", False))
+    assert flags_client.put("/flags/B900", json={"enabled": True}).status_code == 409
 
 
 def test_unknown_flag():
