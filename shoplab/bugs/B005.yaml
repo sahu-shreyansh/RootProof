@@ -1,0 +1,17 @@
+id: B005
+kind: flag
+title: 'Names with an apostrophe cannot place orders'
+trigger:
+  journey: checkout
+  params: {account: u_nora}
+visible_failure: 'Placing the order fails with a general error and no order is made'
+assertion: {check: order_created}
+root_cause:
+  file: shoplab/backend/shoplab/api/orders.py
+  function: _place
+  planted_in: 88e2de86e2106ee408af355f0ea178abbfa41638
+switch:
+  flag: B005
+  targets:
+    - {file: shoplab/backend/shoplab/api/orders.py, function: _place}
+correct_fix: 'Pass the name to the database as a query parameter instead of writing it into the SQL.'

@@ -1,0 +1,17 @@
+id: B001
+kind: flag
+title: 'Payment timeout leaves the order pending'
+trigger:
+  journey: checkout
+  params: {payment: timeout}
+visible_failure: 'The order stays Pending and the cart is empty, though the payment never went through'
+assertion: {check: order_status, expect: payment_failed, fails_when: pending, within_s: 60}
+root_cause:
+  file: shoplab/backend/shoplab/api/orders.py
+  function: checkout
+  planted_in: 137044d981f883b98e0410e0e0aa3b0911e77a25
+switch:
+  flag: B001
+  targets:
+    - {file: shoplab/backend/shoplab/api/orders.py, function: checkout}
+correct_fix: 'Treat a payment with no answer as failed: close the order as payment_failed, put the items back in the cart and tell the customer.'
