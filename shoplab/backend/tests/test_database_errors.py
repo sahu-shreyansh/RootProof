@@ -7,7 +7,7 @@ from pathlib import Path
 
 import psycopg
 import pytest
-from conftest import SERVER
+from conftest import SERVER, flags_client
 from test_flag_leaks import run
 
 ROOT = Path(__file__).parents[3]
@@ -65,3 +65,37 @@ def test_a_failed_query_leaks_no_personal_data(query):
     assert "SQLSTATE " in record["exception.message"]
     assert ", in save_details" in record["exception.stacktrace"]
     assert any(", in save_details" in e.get("exception.stacktrace", "") for e in result.events)
+
+
+# A real checkout, with the flags and payment provider called in the process itself.
+ORDER = f"""
+from fastapi.testclient import TestClient
+from shoplab.api.main import app
+from shoplab.common import flags
+from shoplab.flags.main import app as flags_app
+
+flag_service = TestClient(flags_app)
+flags._client = lambda: flag_service
+client = TestClient(app)
+client.post("/sessions", json={{"email": "asha@shoplab.test", "password": "shoplab-demo"}})
+client.put("/cart/items/p_mug", json={{"quantity": 1}})
+details = {{"shipping_name": "{NAME}", "shipping_address": "{ADDRESS}"}}
+print("status", client.post("/orders", json=details).status_code)
+"""
+
+
+def test_a_failed_order_leaks_no_personal_data():
+    assert flags_client.put("/flags/B005", json={"enabled": True}).status_code == 200
+    since = datetime.now(UTC).isoformat()
+    result = run(ORDER)
+    database = database_log(since)
+
+    assert "status 500" in result.stdout
+    for secret in SECRETS:
+        assert secret not in result.everything, f"{secret!r} left the service"
+        assert secret not in database, f"{secret!r} is in the database log"
+    assert "INSERT INTO orders" in result.everything  # the statement is there, cut short
+    record = next(r for r in result.logs if r["body"] == "unhandled error")
+    assert record["exception.type"] == "DatabaseError"
+    assert ", in _place" in record["exception.stacktrace"]
+    assert any(", in _place" in e.get("exception.stacktrace", "") for e in result.events)
