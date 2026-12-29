@@ -1,0 +1,18 @@
+id: B002
+kind: flag
+title: 'Checkout button disabled below 400 px width'
+trigger:
+  journey: checkout
+  params: {device: mobile}
+visible_failure: 'The "Place order" button is disabled on a phone'
+assertion: {check: element_enabled, of: Place order}
+root_cause:
+  file: shoplab/frontend/app/checkout/page.tsx
+  function: CheckoutPage
+  planted_in: 79fccc48df1cb2815568423b2ab8c4d92ee36a0b
+switch:
+  flag: B002
+  targets:
+    - {file: shoplab/frontend/app/checkout/page.tsx, function: CheckoutPage}
+    - {file: shoplab/frontend/components/checkout-view.tsx, function: CheckoutView}
+correct_fix: 'Do not give the checkout view a minimum window width: the order can be placed at any width.'

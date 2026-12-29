@@ -1,0 +1,17 @@
+id: B004
+kind: flag
+title: 'Cart total wrong when a quantity is above 9'
+trigger:
+  journey: add_to_cart
+  params: {quantity: 12}
+visible_failure: 'The cart total is lower than the sum of its lines, and an order charges that total'
+assertion: {check: amount_equals, of: cart_total, fails_when: wrong_amount}
+root_cause:
+  file: shoplab/backend/shoplab/api/cart.py
+  function: price_cart
+  planted_in: d733ace73c1fc5a6641de0afaae5643706c38915
+switch:
+  flag: B004
+  targets:
+    - {file: shoplab/backend/shoplab/api/cart.py, function: price_cart}
+correct_fix: 'Make the subtotal the sum of the line totals, whatever the quantity.'
