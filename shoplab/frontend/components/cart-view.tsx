@@ -44,6 +44,11 @@ export function CartView() {
       <p className={styles.total}>
         Total <strong>{formatPaise(cart.total)}</strong>
       </p>
+      <p className={styles.total}>
+        <Link href="/checkout" className="button">
+          Checkout
+        </Link>
+      </p>
     </>
   );
 }

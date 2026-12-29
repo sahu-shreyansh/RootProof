@@ -7,13 +7,13 @@ Work continues in Claude Code. Delete this file when week 1 is finished.
 
 | Task | State | Left to do |
 | --- | --- | --- |
-| Windows setup (WSL2, Docker, tools) | Docker and tools work, Ubuntu not installed | `wsl --install -d Ubuntu`, then clone to `~/code` |
+| Windows setup (WSL2, Docker, tools) | Done | |
 | Public repo, layout, README, licence | Done | |
 | `CLAUDE.md`, `docs/spec.md`, `docs/decisions.md` | Done | |
 | CI and secret scanning | Done: all checks pass, `main` requires them, and pull request #1 with a fake key was blocked | |
 | Docker Compose base | Done | |
 | ShopLab API, schema and seed data | Done | |
-| ShopLab frontend (Next.js) | **Not started** | All of it |
+| ShopLab frontend (Next.js) | Done | Buy something at http://localhost:3000 yourself |
 | Mock payment provider | Done | |
 | Orders worker | Done | |
 | OpenTelemetry to Tempo and Loki | Done | Look at one checkout in Grafana yourself |
@@ -40,27 +40,28 @@ Tested later on 2026-12-29:
   from Windows into Docker is slow.
 - GitHub Actions and the pre-commit hook.
 
+Tested in WSL2 on 2026-12-29:
+
+- `make setup`, `make up`, `make test`, `make lint` and `make smoke`. The tests took 11 s.
+- `make lint-web`, and `make e2e` with 20 browser tests. They cover a purchase from sign-up to
+  confirmed at desktop and mobile sizes, coupons, and declined and timed-out payments.
+
 Not tested:
 
-- Anything inside WSL2.
 - Clicking from a trace to its logs, and back, in the Grafana screens.
 
 ## Next, in order
 
-1. Install Ubuntu in WSL2 and move the work to `~/code/rootproof`.
-2. The frontend: sign-up, search, product, cart, checkout and order history. Done when a full
-   purchase works in the browser.
-3. `docs/shoplab.md`.
-4. `docs/design/v1.md`.
+1. `docs/shoplab.md`.
+2. `docs/design/v1.md`.
 
-Notes for the frontend:
+Notes on the frontend:
 
-- Node 20, which the plan names, reached end of life in April 2026. Use Node 24.
-- The session is an HttpOnly cookie, so serve the API from the frontend's own origin. A Next.js
-  rewrite from `/api/*` to `http://api:8000` does it, and no CORS setup is needed.
-- An order comes back as `pending`. The order page has to poll until the worker confirms it.
-- Every response carries `X-Request-ID` and `X-Release-Version`.
-- Add the service to `shoplab/compose.yaml`, on port 3000. Add its lint and build to CI.
+- Don't run `make e2e` and `make smoke` at the same time. Both change the payment mode, which the
+  whole shop shares.
+- Browser tests buy from the running shop, so they create accounts and orders and use up stock.
+  `make wipe` and then `make up` starts afresh.
+- The Playwright version is in both `package.json` and the `Makefile`. Change them together.
 
 ## Questions the v1 design must settle
 

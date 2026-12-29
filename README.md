@@ -8,8 +8,8 @@ reproduce the bug, link it to the exact trace, logs and code, prove the cause by
 off, and write the engineering report. The reasoning runs in your own Claude Code or Codex;
 Rootproof supplies the tools and keeps the evidence.
 
-**Status: early development.** So far this repo holds the backend of ShopLab, the demo shop
-that Rootproof will investigate, and its telemetry stack. Rootproof itself is not built yet.
+**Status: early development.** So far this repo holds ShopLab, the demo shop that
+Rootproof will investigate, and its telemetry stack. Rootproof itself is not built yet.
 The plan is in [docs/spec.md](docs/spec.md).
 
 ## Run ShopLab

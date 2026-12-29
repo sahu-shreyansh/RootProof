@@ -21,3 +21,8 @@ export async function putInCart(page: Page, productId: string, quantity: number)
   const response = await page.request.put(`/api/cart/items/${productId}`, { data: { quantity } });
   expect(response.status()).toBe(200);
 }
+
+export async function fillAddress(page: Page) {
+  await page.getByLabel("Full name").fill("Meera Iyer");
+  await page.getByLabel("Address").fill("12 Lake Road, Pune");
+}

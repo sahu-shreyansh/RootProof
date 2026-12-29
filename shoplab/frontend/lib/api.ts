@@ -29,6 +29,23 @@ export type Cart = {
   total: number;
 };
 
+export type OrderSummary = {
+  id: string;
+  status: "pending" | "confirmed" | "payment_failed" | "cancelled";
+  payment_status: "unpaid" | "paid" | "failed" | "refunded";
+  total: number;
+  created_at: string;
+};
+
+export type Order = OrderSummary & {
+  shipping_name: string;
+  shipping_address: string;
+  coupon_code: string | null;
+  subtotal: number;
+  discount: number;
+  items: Omit<CartLine, "line_total">[];
+};
+
 /** The most of one product the API lets a cart hold. */
 export const MAX_QUANTITY = 99;
 

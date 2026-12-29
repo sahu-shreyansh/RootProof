@@ -1,0 +1,29 @@
+.summary ul,
+.summary dl {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.summary dl {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.summary li,
+.summary dl div {
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+  padding: 0.25rem 0;
+}
+
+.summary dd {
+  margin: 0;
+}
+
+.summary .total {
+  font-size: 1.125rem;
+  font-weight: 600;
+}

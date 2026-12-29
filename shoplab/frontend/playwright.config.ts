@@ -7,6 +7,11 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   workers: 4,
   reporter: "list",
+  projects: [
+    { name: "shop", testIgnore: "payment.spec.ts" },
+    // The payment mode is shared by the whole shop, so these run last and one at a time.
+    { name: "payment", testMatch: "payment.spec.ts", dependencies: ["shop"], fullyParallel: false },
+  ],
   use: {
     baseURL: process.env.BASE_URL ?? "http://localhost:3000",
     trace: "retain-on-failure",

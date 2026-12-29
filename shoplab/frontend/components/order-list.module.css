@@ -1,0 +1,23 @@
+.orders {
+  margin: 0;
+  padding: 0 1.25rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  list-style: none;
+}
+
+.orders li {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.25rem 1rem;
+  padding: 1rem 0;
+}
+
+.orders li + li {
+  border-top: 1px solid var(--line);
+}
+
+.total {
+  font-weight: 600;
+}
