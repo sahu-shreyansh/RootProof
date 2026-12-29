@@ -7,7 +7,7 @@ from psycopg import Connection
 from pydantic import BaseModel, Field
 
 from shoplab.api.auth import CurrentUser
-from shoplab.common import db
+from shoplab.common import db, flags
 
 router = APIRouter()
 
@@ -40,10 +40,14 @@ class Coupon(BaseModel):
 
 
 def find_coupon(conn: Connection, code: str) -> Coupon:
+    if flags.is_on("B003"):
+        wanted = code.strip()
+    else:
+        wanted = code.strip().upper()
     row = conn.execute(
         """SELECT code, kind, value, min_total FROM coupons
            WHERE code = %s AND (expires_at IS NULL OR expires_at > now())""",
-        (code.strip().upper(),),
+        (wanted,),
     ).fetchone()
     if not row:
         raise HTTPException(422, "This coupon isn't valid.")
@@ -60,7 +64,10 @@ def price_cart(conn: Connection, user_id: str, coupon_code: str | None) -> Cart:
         (user_id,),
     ).fetchall()
     items = [CartLine(**row) for row in rows]
-    subtotal = sum(item.line_total for item in items)
+    if flags.is_on("B004"):
+        subtotal = sum(item.unit_price * min(item.quantity, 9) for item in items)
+    else:
+        subtotal = sum(item.line_total for item in items)
     discount = 0
     code = None
     if coupon_code and coupon_code.strip():

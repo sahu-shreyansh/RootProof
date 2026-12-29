@@ -7,6 +7,7 @@ Two values must be on every span and every log line:
   baggage, which travels with the trace context over HTTP and through the job queue.
 
 Tracebacks leave here without source text or line numbers: see ``tracebacks.py``.
+Database spans leave without error messages or quoted SQL, which can name a customer.
 """
 
 import json
@@ -99,7 +100,7 @@ class CleanExceptionFilter(logging.Filter):
 
 
 class CleaningSpanExporter(SpanExporter):
-    """Cleans tracebacks on every span on its way out, whoever recorded them."""
+    """Cleans every span on its way out, whoever recorded what is on it."""
 
     def __init__(self, exporter: SpanExporter) -> None:
         self.exporter = exporter
@@ -124,17 +125,34 @@ def _clean_event(event: Event) -> Event:
     return Event(event.name, attributes, event.timestamp)
 
 
+_STATEMENTS = ("db.statement", "db.query.text")
+
+
+def _clean_database_event(event: Event) -> Event:
+    """Keep only the kind of error: the database quotes SQL and values in its messages."""
+    kept = {k: v for k, v in (event.attributes or {}).items() if k == "exception.type"}
+    return Event(event.name, kept, event.timestamp)
+
+
 def _clean_span(span: ReadableSpan) -> ReadableSpan:
+    attributes = dict(span.attributes or {})
+    database = "db.system" in attributes or "db.system.name" in attributes
+    for key in _STATEMENTS:
+        if isinstance(statement := attributes.get(key), str):
+            # A value written into the SQL comes after a quote, so nothing from there on is kept.
+            attributes[key] = statement.split("'")[0]
+    clean_event = _clean_database_event if database else _clean_event
     status = span.status
     if status.description:
-        status = Status(status.status_code, tracebacks.clean(status.description))
+        description = None if database else tracebacks.clean(status.description)
+        status = Status(status.status_code, description)
     return ReadableSpan(
         name=span.name,
         context=span.context,
         parent=span.parent,
         resource=span.resource,
-        attributes=span.attributes,
-        events=[_clean_event(event) for event in span.events],
+        attributes=attributes,
+        events=[clean_event(event) for event in span.events],
         links=span.links,
         kind=span.kind,
         status=status,
