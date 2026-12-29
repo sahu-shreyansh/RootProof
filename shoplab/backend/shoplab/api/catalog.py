@@ -45,4 +45,8 @@ def get_product(product_id: str) -> Product:
 
 @router.get("/storefront")
 def storefront() -> Storefront:
-    return Storefront(notice="Free delivery this week" if flags.is_on("B000") else None)
+    if flags.is_on("B000"):
+        notice = "Free delivery this week"
+    else:
+        notice = None
+    return Storefront(notice=notice)
