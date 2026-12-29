@@ -4,7 +4,7 @@ requires-python = ">=3.12"
 
 [manifest]
 members = [
-    "rootproof-workspace",
+    "rootproof",
     "shoplab",
 ]
 
@@ -979,9 +979,12 @@ wheels = [
 ]
 
 [[package]]
-name = "rootproof-workspace"
+name = "rootproof"
 version = "0.1.0"
-source = { virtual = "." }
+source = { editable = "." }
+dependencies = [
+    { name = "httpx" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -992,6 +995,7 @@ dev = [
 ]
 
 [package.metadata]
+requires-dist = [{ name = "httpx", specifier = ">=0.29" }]
 
 [package.metadata.requires-dev]
 dev = [

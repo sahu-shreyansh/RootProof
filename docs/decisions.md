@@ -43,3 +43,6 @@ One line each, newest last.
 | 2026-12-29 | Every traceback leaving a service, to logs, spans or stdout, is rewritten to file and function, and a failed flag read raises one neutral error | A source line or a flag's URL would hand the investigating agent the answer. |
 | 2026-12-29 | A failed database call raises `DatabaseError` with no message from the database, database spans keep SQL only up to its first quote, and PostgreSQL logs with `log_min_messages=log` | Error messages and SQL text quote values, so a customer's name would reach logs and traces. |
 | 2026-12-29 | Ruff's ternary rule (SIM108) is off | Flag branches must be a plain `if`/`else`. |
+| 2026-12-29 | Reset and the run lock are endpoints of ShopLab's flag service, called only by Rootproof's server side | It is already hidden from the agent and sends no telemetry, and `docker compose exec` would not work from an isolated worker. |
+| 2026-12-29 | The orders worker has its own heartbeat | RQ's stops while a job runs in the worker process, so a dead worker's job looked like a running one for minutes. |
+| 2026-12-29 | Seed accounts have a fixed password salt and creation time | So that two seeded databases are identical. They are public test accounts. |

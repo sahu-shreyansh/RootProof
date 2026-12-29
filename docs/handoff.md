@@ -61,7 +61,8 @@ and `shoplab/bugs/` holds a ground-truth record for `B001` to `B005`.
 
 ## Next, in order
 
-1. The scripted journeys and the ShopLab reset command.
+1. The scripted journeys, then their assertions. `rootproof reset` is done; it can't apply a
+   scenario yet. The browser that runs journeys must not call the reset or reach the flag service.
 
 Notes on the frontend:
 
