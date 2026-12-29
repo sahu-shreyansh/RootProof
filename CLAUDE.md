@@ -7,14 +7,16 @@ New here? Read `docs/handoff.md` first: it says what is done, what is tested and
 
 ## Rules
 
-- Read `docs/spec.md`, and the current version's design in `docs/design/` once it exists,
-  before any task. They are the source of truth. `docs/decisions.md` records where we
+- Read `docs/spec.md`, and the current version's design (`docs/design/v1.md`), before any
+  task. They are the source of truth. `docs/decisions.md` records where we
   settled something the spec left open or got out of date.
 - Rootproof never calls an AI model itself. Reasoning happens in the user's agent.
 - Every external tool sits behind an interface in `connectors/`. Vendor code never leaks
   into the core.
 - Every feature has tests, and tests run before a task is called done.
 - No secrets in code or config files. Read them from the environment.
+- Before planning a task, and again before calling it done, compare it with `docs/spec.md` and
+  the task's "Done when", and report any difference.
 - Small changes: one task per branch and pull request.
 - When the spec does not answer a question, stop and ask rather than invent.
 
@@ -48,6 +50,8 @@ Commands assume a Linux shell. On Windows that is WSL2, with the repo under `~/c
 - **Bug flags must not leak.** Shop code refers to a flag only by its ID (`B001`). What the
   bug is stays in `shoplab/backend/shoplab/flags/registry.py` and `shoplab/bugs/`. Flag reads
   are kept out of traces and logs, because an investigating agent reads those.
+- **A flag branch has one place and a fixed shape**: a plain `if`/`else`, whole buggy path on
+  one side, whole correct path on the other. See `docs/design/v1.md`.
 - **Never log personal data.** User and order IDs are fine. Names, emails and addresses are not.
 - **Money is an integer number of paise**, never a float.
 - **Changing `schema.sql` or `seed.py`** needs `make wipe` and then `make up`. Seeding skips a
