@@ -18,9 +18,9 @@ Work continues in Claude Code. Delete this file when week 1 is finished.
 | Orders worker | Done | |
 | OpenTelemetry to Tempo and Loki | Done | |
 | Bug flag service | Done | The bugs themselves are week 2 |
-| Cloud VM | Not started | Needs an account. The same `make up` should work there |
+| Cloud VM | Postponed | Week 2 doesn't need it. Needs an account; the same `make up` should work there |
 | `docs/shoplab.md` | Done | |
-| `docs/design/v1.md` | Written, in review | Review it before week 2, including its choices to check |
+| `docs/design/v1.md` | Done: reviewed | |
 
 ## What was tested, and what was not
 
@@ -56,8 +56,7 @@ Not tested:
 
 ## Next, in order
 
-1. Review `docs/design/v1.md`.
-2. Before the first flag branch: stop flag checks reaching tracebacks (see the design).
+1. Before the first flag branch: stop flag checks reaching tracebacks (see the design).
 
 Notes on the frontend:
 
