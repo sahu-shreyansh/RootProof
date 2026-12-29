@@ -69,3 +69,22 @@ def test_b004_leaves_nine_alone(asha):
     switch("B004", True)
     put_in_cart(asha, 9)
     assert asha.get("/cart").json()["total"] == 9 * 44900
+
+
+# The percent signs look like query placeholders, which must not be what breaks.
+NAMES = ["Nora O'Brien", "D'Arcy O'Brien", "50% Off", "Ann %s Lee"]
+
+
+@pytest.mark.parametrize("name", NAMES, ids=["one-quote", "two-quotes", "percent", "percent-s"])
+@pytest.mark.parametrize("on", [True, False], ids=["on", "off"])
+def test_b005_names(asha, on, name):
+    switch("B005", on)
+    put_in_cart(asha)
+    response = asha.post("/orders", json=CHECKOUT | {"shipping_name": name})
+    if on and "'" in name:
+        assert response.status_code == 500
+        assert asha.get("/orders").json() == []
+        assert asha.get("/cart").json()["items"]
+    else:
+        assert response.status_code == 201
+        assert response.json()["shipping_name"] == name

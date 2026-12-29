@@ -69,21 +69,38 @@ def _place(user_id: str, body: Checkout) -> tuple[str, int]:
         cart = price_cart(conn, user_id, body.coupon)
         if not cart.items:
             raise HTTPException(409, "Your cart is empty.")
-        conn.execute(
-            """INSERT INTO orders (id, user_id, shipping_name, shipping_address, coupon_code,
-                                   subtotal, discount, total)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
-            (
-                order_id,
-                user_id,
-                body.shipping_name,
-                body.shipping_address,
-                cart.coupon_code,
-                cart.subtotal,
-                cart.discount,
-                cart.total,
-            ),
-        )
+        if flags.is_on("B005"):
+            name = body.shipping_name.replace("%", "%%")
+            conn.execute(
+                f"""INSERT INTO orders (id, user_id, shipping_name, shipping_address, coupon_code,
+                                       subtotal, discount, total)
+                   VALUES (%s, %s, '{name}', %s, %s, %s, %s, %s)""",  # noqa: S608
+                (
+                    order_id,
+                    user_id,
+                    body.shipping_address,
+                    cart.coupon_code,
+                    cart.subtotal,
+                    cart.discount,
+                    cart.total,
+                ),
+            )
+        else:
+            conn.execute(
+                """INSERT INTO orders (id, user_id, shipping_name, shipping_address, coupon_code,
+                                       subtotal, discount, total)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
+                (
+                    order_id,
+                    user_id,
+                    body.shipping_name,
+                    body.shipping_address,
+                    cart.coupon_code,
+                    cart.subtotal,
+                    cart.discount,
+                    cart.total,
+                ),
+            )
         with conn.cursor() as cur:
             cur.executemany(
                 "INSERT INTO order_items VALUES (%s, %s, %s, %s, %s)",
