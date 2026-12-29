@@ -82,6 +82,11 @@ the flag service send nothing, and flag reads are kept out of traces and logs.
 - **Propagation.** It travels in OpenTelemetry baggage, over HTTP to payments and inside the
   queued job to the worker, so one checkout is one trace.
 - **Where to find it.** Spans have `request.id`; log lines have `request_id`.
+- **Errors.** Logs, spans and stdout carry `exception.type`, `exception.message` and
+  `exception.stacktrace`. The stack trace names file and function only, with no source text, no
+  line numbers and no frames from the flag reader
+  ([`tracebacks.py`](../shoplab/backend/shoplab/common/tracebacks.py)). A failed flag read
+  says only that the configuration service is unavailable.
 - **Business IDs.** Spans carry `user.id` and `order.id` where known. No names, emails or
   addresses are logged.
 - **Release and environment.** Every span and log line carries the service's `service.version`

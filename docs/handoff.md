@@ -56,7 +56,9 @@ Not tested:
 
 ## Next, in order
 
-1. Before the first flag branch: stop flag checks reaching tracebacks (see the design).
+1. Before planting the apostrophe bug: decide how to keep database error messages and SQL text
+   out of logs and spans. Both can contain a customer's name, and that bug will trigger exactly
+   that. Exception messages are now exported as they are, except the flag reader's.
 
 Notes on the frontend:
 
@@ -70,5 +72,5 @@ Notes on the frontend:
 
 - If Redis is down at the moment an order is paid, the order stays pending and nothing retries it.
 - The mock payment provider keeps charges in memory, so a restart forgets them.
-- A failed flag read puts the flag's URL, and a traceback with the check's source line, into logs
-  and spans. Only the wiring flag `B000` is affected so far.
+- A crash while a service is still importing, before telemetry is set up, prints an ordinary
+  Python traceback to `docker compose logs`. No flag is read at that stage.
