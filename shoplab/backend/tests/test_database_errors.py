@@ -26,9 +26,13 @@ from fastapi.testclient import TestClient
 from shoplab.api.main import app
 from shoplab.common import db
 
+# The function that fails is not the one that opens the transaction.
+def look_up(conn):
+    conn.execute({query})
+
 def save_details():
     with db.transaction() as conn:
-        conn.execute({query})
+        look_up(conn)
 
 app.get("/broken")(lambda: save_details())
 print("status", TestClient(app).get("/broken").status_code)
@@ -63,8 +67,9 @@ def test_a_failed_query_leaks_no_personal_data(query):
     record = next(r for r in result.logs if r["body"] == "unhandled error")
     assert record["exception.type"] == "DatabaseError"
     assert "SQLSTATE " in record["exception.message"]
-    assert ", in save_details" in record["exception.stacktrace"]
-    assert any(", in save_details" in e.get("exception.stacktrace", "") for e in result.events)
+    for function in ("save_details", "look_up"):
+        assert f", in {function}" in record["exception.stacktrace"]
+        assert any(f", in {function}" in e.get("exception.stacktrace", "") for e in result.events)
 
 
 # A real checkout, with the flags and payment provider called in the process itself.
