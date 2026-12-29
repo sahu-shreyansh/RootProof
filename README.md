@@ -14,17 +14,19 @@ The plan is in [docs/spec.md](docs/spec.md).
 
 ## Run ShopLab
 
-You need Docker, [uv](https://docs.astral.sh/uv/) and `make`. On Windows, use WSL2 and keep
+You need Docker, [uv](https://docs.astral.sh/uv/), Node 24 and `make`. On Windows, use WSL2 and keep
 the repo in the Linux filesystem (for example `~/code`), not under `/mnt/c`.
 
 ```sh
-make setup   # Python dependencies and git hooks
+make setup   # Python and frontend dependencies, and git hooks
 make up      # build and start everything
 make smoke   # buy something, force a payment timeout, check the trace and logs
+make e2e     # browser tests
 ```
 
 | Address | What it is |
 | --- | --- |
+| http://localhost:3000 | ShopLab, the shop itself |
 | http://localhost:8000/docs | ShopLab API |
 | http://localhost:8001/docs | Mock payment provider |
 | http://localhost:8002/docs | Bug flags |
