@@ -22,7 +22,7 @@ FLAGS = {
         Flag("B000", "Wiring check, not a bug: shows a notice on the storefront", True),
         Flag("B001", "Payment timeout leaves the order pending", True),
         Flag("B002", "Checkout button disabled below 400 px width", False),
-        Flag("B003", "Coupon typed in lowercase is rejected", False),
+        Flag("B003", "Coupon typed in lowercase is rejected", True),
         Flag("B004", "Cart total wrong when a quantity is above 9", False),
         Flag("B005", "Names with an apostrophe cannot place orders", False),
     ]
