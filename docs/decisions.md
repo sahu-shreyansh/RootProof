@@ -40,3 +40,4 @@ One line each, newest last.
 | 2026-12-29 | A screenshot a person uploads is refused unless they confirm it is masked | Masking text inside a picture would add a tool and still miss things. |
 | 2026-12-29 | Duplicates are linked automatically, with undo, only within one tenant. Each benchmark case runs in its own tenant | Complaints about the same bug must be investigated separately in the benchmark. |
 | 2026-12-29 | Emails and phone numbers are masked by pattern. Names and addresses are masked only where they match the reporter's or test account's own record | A pattern can't reliably find names and addresses, so other people's stay in the text. |
+| 2026-12-29 | Every traceback leaving a service, to logs, spans or stdout, is rewritten to file and function, and a failed flag read raises one neutral error | A source line or a flag's URL would hand the investigating agent the answer. |
