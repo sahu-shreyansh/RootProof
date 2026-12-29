@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useState, useSyncExternalStore } from "react";
 
 import { ApiError, callApi, type Cart, type Order, sendApi } from "@/lib/api";
 import { useApi } from "@/lib/use-api";
@@ -28,7 +28,23 @@ async function placeOrder(body: object): Promise<Order> {
   }
 }
 
-export function CheckoutView() {
+/** Whether the window is narrower than `width` px. False while rendering on the server. */
+function useNarrowerThan(width: number): boolean {
+  const query = `(width < ${width}px)`;
+  return useSyncExternalStore(
+    (changed) => {
+      const media = window.matchMedia(query);
+      media.addEventListener("change", changed);
+      return () => media.removeEventListener("change", changed);
+    },
+    () => window.matchMedia(query).matches,
+    () => false,
+  );
+}
+
+/** `minWidth` is the narrowest window, in px, that the order can be placed from. */
+export function CheckoutView({ minWidth }: { minWidth: number }) {
+  const narrow = useNarrowerThan(minWidth);
   const { data, error, retry } = useApi<Cart>("/cart");
   const { refresh } = useSession();
   const router = useRouter();
@@ -94,7 +110,7 @@ export function CheckoutView() {
               {order.error}
             </p>
           )}
-          <button type="submit" disabled={busy}>
+          <button type="submit" disabled={busy || narrow}>
             {order.busy || placed ? "Placing your order…" : "Place order"}
           </button>
         </form>
