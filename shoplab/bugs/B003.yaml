@@ -1,0 +1,17 @@
+id: B003
+kind: flag
+title: 'Coupon typed in lowercase is rejected'
+trigger:
+  journey: checkout
+  params: {coupon: welcome10}
+visible_failure: 'A valid coupon typed in lowercase is refused and the total stays undiscounted'
+assertion: {check: amount_equals, of: checkout_total, fails_when: undiscounted}
+root_cause:
+  file: shoplab/backend/shoplab/api/cart.py
+  function: find_coupon
+  planted_in: 027846d8f35b5a8e005a3b26a23c1b9ffe8d61ff
+switch:
+  flag: B003
+  targets:
+    - {file: shoplab/backend/shoplab/api/cart.py, function: find_coupon}
+correct_fix: 'Upper-case the code before looking it up.'
