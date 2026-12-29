@@ -1,11 +1,17 @@
 """The request ID and release version must reach every span and log line."""
 
 import logging
+import os
+import subprocess
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 from conftest import run_worker
 from fastapi.testclient import TestClient
 from opentelemetry import trace
+from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import ExportLogsServiceRequest
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from shoplab.api.main import app
@@ -90,3 +96,43 @@ def test_flag_reads_leave_no_trace(api, records):
     telemetry_text += "".join(r.getMessage() for r in records if r.name.startswith("shoplab."))
     assert "GET /storefront" in telemetry_text
     assert "B000" not in telemetry_text
+
+
+def test_exported_log_messages_are_plain_text():
+    """What Loki shows as the line. Runs the real setup in its own process."""
+    bodies: list[str] = []
+
+    class Collector(BaseHTTPRequestHandler):
+        def do_POST(self):
+            data = self.rfile.read(int(self.headers["Content-Length"]))
+            if self.path == "/v1/logs":
+                request = ExportLogsServiceRequest.FromString(data)
+                for resource in request.resource_logs:
+                    for scope in resource.scope_logs:
+                        bodies.extend(r.body.string_value for r in scope.log_records)
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    script = """
+import logging
+from shoplab.common import telemetry
+
+telemetry.setup("shoplab-test")
+log = logging.getLogger("shoplab.worker")
+log.info("order %s", "confirmed")
+try:
+    raise RuntimeError("boom")
+except RuntimeError:
+    log.exception("unhandled error")
+"""
+    with ThreadingHTTPServer(("127.0.0.1", 0), Collector) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        endpoint = f"http://127.0.0.1:{server.server_port}"
+        env = os.environ | {"OTEL_EXPORTER_OTLP_ENDPOINT": endpoint, "NO_PROXY": "127.0.0.1"}
+        subprocess.run([sys.executable, "-c", script], env=env, check=True, timeout=30)
+        server.shutdown()
+
+    assert bodies == ["order confirmed", "unhandled error"]

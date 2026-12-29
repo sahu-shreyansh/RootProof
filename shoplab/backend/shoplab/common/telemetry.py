@@ -104,6 +104,16 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(line)
 
 
+class MessageFormatter(logging.Formatter):
+    """Only the message: the body of an exported log line.
+
+    Level and logger name are exported as fields of their own, and so is a traceback.
+    """
+
+    def format(self, record: logging.LogRecord) -> str:
+        return record.getMessage()
+
+
 def setup(service: str) -> None:
     """Configure logging and tracing. Call once, when the process starts."""
     resource = Resource.create(
@@ -128,7 +138,10 @@ def setup(service: str) -> None:
         logs.add_log_record_processor(
             BatchLogRecordProcessor(OTLPLogExporter(), schedule_delay_millis=1000)
         )
-        handlers.append(LoggingHandler(logger_provider=logs))
+        exported = LoggingHandler(logger_provider=logs)
+        # Without a formatter of its own, basicConfig gives it "LEVEL:logger:message".
+        exported.setFormatter(MessageFormatter())
+        handlers.append(exported)
     trace.set_tracer_provider(traces)
 
     for handler in handlers:

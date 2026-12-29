@@ -95,5 +95,5 @@ In Grafana (http://localhost:3001/explore):
 ```
 
 Grafana links a span to its logs and a log line to its trace
-([`datasources.yaml`](../infra/grafana/datasources.yaml)). Nobody has clicked through those links
-yet. [`scripts/smoke.py`](../scripts/smoke.py) checks the data behind them.
+([`datasources.yaml`](../infra/grafana/datasources.yaml)). Span to logs has been tried by hand;
+log to trace has not. [`scripts/smoke.py`](../scripts/smoke.py) checks the data behind them.
