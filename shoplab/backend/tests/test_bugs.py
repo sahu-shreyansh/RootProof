@@ -38,3 +38,16 @@ def test_b001_leaves_a_declined_payment_alone(asha):
     assert asha.post("/orders", json=CHECKOUT).status_code == 402
     assert asha.get("/orders").json()[0]["status"] == "payment_failed"
     assert asha.get("/cart").json()["items"]
+
+
+@pytest.mark.parametrize("on", [True, False], ids=["on", "off"])
+def test_b003_coupon_in_lowercase(asha, on):
+    switch("B003", on)
+    put_in_cart(asha)
+    assert asha.get("/cart?coupon=WELCOME10").json()["discount"] == 4490
+    typed = asha.get("/cart?coupon=welcome10")
+    order = asha.post("/orders", json=CHECKOUT | {"coupon": "welcome10"})
+    if on:
+        assert (typed.status_code, order.status_code) == (422, 422)
+    else:
+        assert (typed.json()["discount"], order.json()["discount"]) == (4490, 4490)
