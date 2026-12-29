@@ -51,3 +51,21 @@ def test_b003_coupon_in_lowercase(asha, on):
         assert (typed.status_code, order.status_code) == (422, 422)
     else:
         assert (typed.json()["discount"], order.json()["discount"]) == (4490, 4490)
+
+
+@pytest.mark.parametrize("on", [True, False], ids=["on", "off"])
+def test_b004_total_for_twelve(asha, on):
+    switch("B004", on)
+    put_in_cart(asha, 12)
+    cart = asha.get("/cart").json()
+    assert cart["items"][0]["line_total"] == 12 * 44900
+    expected = (9 if on else 12) * 44900
+    assert cart["total"] == expected
+    placed = asha.post("/orders", json=CHECKOUT).json()
+    assert (placed["total"], payments.charges[placed["id"]].amount) == (expected, expected)
+
+
+def test_b004_leaves_nine_alone(asha):
+    switch("B004", True)
+    put_in_cart(asha, 9)
+    assert asha.get("/cart").json()["total"] == 9 * 44900
