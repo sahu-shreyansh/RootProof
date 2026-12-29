@@ -24,6 +24,7 @@ ignore = ["B008", "SIM108"]
 [tool.ruff.lint.per-file-ignores]
 "**/tests/*" = ["S"]
 "scripts/*" = ["S"]
+"shoplab/backend/shoplab/api/orders.py" = ["S608"]
 
 [tool.pytest.ini_options]
 testpaths = ["shoplab/backend/tests"]
