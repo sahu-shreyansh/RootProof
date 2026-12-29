@@ -74,7 +74,7 @@ def _place(user_id: str, body: Checkout) -> tuple[str, int]:
             conn.execute(
                 f"""INSERT INTO orders (id, user_id, shipping_name, shipping_address, coupon_code,
                                        subtotal, discount, total)
-                   VALUES (%s, %s, '{name}', %s, %s, %s, %s, %s)""",  # noqa: S608
+                   VALUES (%s, %s, '{name}', %s, %s, %s, %s, %s)""",
                 (
                     order_id,
                     user_id,
