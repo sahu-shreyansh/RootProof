@@ -64,7 +64,10 @@ def price_cart(conn: Connection, user_id: str, coupon_code: str | None) -> Cart:
         (user_id,),
     ).fetchall()
     items = [CartLine(**row) for row in rows]
-    subtotal = sum(item.line_total for item in items)
+    if flags.is_on("B004"):
+        subtotal = sum(item.unit_price * min(item.quantity, 9) for item in items)
+    else:
+        subtotal = sum(item.line_total for item in items)
     discount = 0
     code = None
     if coupon_code and coupon_code.strip():
