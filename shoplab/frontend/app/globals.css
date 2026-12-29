@@ -1,0 +1,58 @@
+:root {
+  --page: 70rem;
+  --radius: 0.5rem;
+  --ink: #1d2523;
+  --muted: #586561;
+  --line: #d5dcd9;
+  --surface: #ffffff;
+  --background: #f3f6f4;
+  --accent: #17594a;
+  --on-accent: #ffffff;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--ink);
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+
+main {
+  max-width: var(--page);
+  margin: 0 auto;
+  padding: 2rem 1rem 4rem;
+}
+
+h1 {
+  margin: 0 0 1.25rem;
+  font-size: 1.5rem;
+  line-height: 1.25;
+}
+
+a {
+  color: var(--accent);
+}
+
+input,
+button {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font: inherit;
+}
+
+button {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

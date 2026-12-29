@@ -1,0 +1,12 @@
+.note {
+  padding: 3rem 0;
+  color: var(--muted);
+}
+
+.note h1 {
+  color: var(--ink);
+}
+
+.note button {
+  margin-top: 1rem;
+}

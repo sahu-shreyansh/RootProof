@@ -1,7 +1,11 @@
-.PHONY: setup up down wipe test lint format smoke secrets
+# Must match @playwright/test in shoplab/frontend/package.json.
+PLAYWRIGHT_IMAGE = mcr.microsoft.com/playwright:v1.66.1-noble
 
-setup: ## Install Python dependencies and the git hooks
+.PHONY: setup up down wipe test lint lint-web format smoke e2e secrets
+
+setup: ## Install Python and frontend dependencies, and the git hooks
 	uv sync --all-packages
+	cd shoplab/frontend && npm ci
 	uv run pre-commit install
 
 up: ## Build and start everything
@@ -21,12 +25,19 @@ lint:
 	uv run ruff check .
 	uv run ruff format --check .
 
+lint-web: ## Lint, type check and unit test the frontend
+	cd shoplab/frontend && npm run lint && npm run typecheck && npm test
+
 format:
 	uv run ruff check --fix .
 	uv run ruff format .
 
 smoke: ## Check the running stack end to end
 	uv run python scripts/smoke.py
+
+e2e: ## Browser tests against the running stack
+	docker run --rm --init --ipc=host --network host --user "$$(id -u):$$(id -g)" -e HOME=/tmp -e CI \
+		-v "$(CURDIR)/shoplab/frontend:/work" -w /work $(PLAYWRIGHT_IMAGE) npm run e2e
 
 secrets: ## Scan the whole git history for secrets
 	docker run --rm -v "$(CURDIR):/repo" zricethezav/gitleaks:v8.30.1 git /repo --redact --verbose

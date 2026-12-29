@@ -38,7 +38,9 @@ Commands assume a Linux shell. On Windows that is WSL2, with the repo under `~/c
 | `make wipe` | Stop it and delete the local data |
 | `make test` | Tests, against real PostgreSQL and Redis |
 | `make lint` / `make format` | Check or fix style |
+| `make lint-web` | Lint, type check and unit test the frontend |
 | `make smoke` | End-to-end check of the running stack |
+| `make e2e` | Browser tests against the running stack |
 | `make secrets` | Scan git history for secrets |
 
 ## Things that are easy to get wrong

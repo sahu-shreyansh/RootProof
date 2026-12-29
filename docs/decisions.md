@@ -12,3 +12,5 @@ One line each, newest last.
 | 2026-12-29 | The orders worker is RQ's `SimpleWorker`, with no fork per job | Telemetry keeps exporting between jobs, and the memory-leak bug planned for v3 needs a long-lived process. |
 | 2026-12-29 | `docs/spec.md` leaves out the pitch, job-search and personal-plan parts of the original | This repo is public. |
 | 2026-12-29 | `main` requires a pull request and all three CI checks, for admins too, with no force pushes and no reviewer approval | A failing check must block a merge, and there is one developer, so nobody else can approve. |
+| 2026-12-29 | The frontend uses Node 24 and TypeScript 6.0 | Node 20 is past its end of life, and Next.js's lint rules don't support TypeScript 7 yet. |
+| 2026-12-29 | The shop's own browser tests live in `shoplab/frontend/e2e/` and run in Playwright's Docker image | `journeys/` is for the scripts Rootproof replays. The image brings its own browsers, so nothing needs installing with sudo. |
