@@ -15,6 +15,8 @@ New here? Read `docs/handoff.md` first: it says what is done, what is tested and
   into the core.
 - Every feature has tests, and tests run before a task is called done.
 - No secrets in code or config files. Read them from the environment.
+- Before planning a task, and again before calling it done, compare it with `docs/spec.md` and
+  the task's "Done when", and report any difference.
 - Small changes: one task per branch and pull request.
 - When the spec does not answer a question, stop and ask rather than invent.
 
