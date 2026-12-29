@@ -1,0 +1,18 @@
+.order {
+  max-width: 40rem;
+  padding: 1.5rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+
+.order h1 {
+  margin-top: 1rem;
+}
+
+.address {
+  margin-bottom: 0;
+  color: var(--muted);
+  white-space: pre-line;
+}

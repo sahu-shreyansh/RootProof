@@ -39,18 +39,26 @@ a {
 }
 
 input,
-button {
+textarea,
+button,
+a.button {
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   font: inherit;
 }
 
-button {
+button,
+a.button {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--on-accent);
   cursor: pointer;
+}
+
+a.button {
+  display: inline-block;
+  text-decoration: none;
 }
 
 button:disabled {

@@ -32,6 +32,7 @@ export function AccountLinks() {
         <>
           <span>{user.name}</span>
           <Link href="/cart">Cart ({cartCount})</Link>
+          <Link href="/orders">Orders</Link>
           <button className="quiet" onClick={signOut}>
             Sign out
           </button>

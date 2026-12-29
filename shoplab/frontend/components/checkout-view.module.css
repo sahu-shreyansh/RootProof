@@ -1,0 +1,26 @@
+.columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.columns > form,
+.columns > section {
+  max-width: none;
+}
+
+.coupon {
+  display: flex;
+  gap: 0.5rem;
+  align-items: end;
+}
+
+.coupon label {
+  flex: 1;
+  min-width: 0;
+}
+
+.coupon input {
+  width: 100%;
+}
