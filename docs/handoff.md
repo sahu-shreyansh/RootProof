@@ -16,7 +16,7 @@ Work continues in Claude Code. Delete this file when week 1 is finished.
 | ShopLab frontend (Next.js) | Done | Buy something at http://localhost:3000 yourself |
 | Mock payment provider | Done | |
 | Orders worker | Done | |
-| OpenTelemetry to Tempo and Loki | Done | Look at one checkout in Grafana yourself |
+| OpenTelemetry to Tempo and Loki | Done | |
 | Bug flag service | Done | The bugs themselves are week 2 |
 | Cloud VM | Not started | Needs an account. The same `make up` should work there |
 | `docs/shoplab.md` | Done | |
@@ -46,9 +46,13 @@ Tested in WSL2 on 2026-12-29:
 - `make lint-web`, and `make e2e` with 20 browser tests. They cover a purchase from sign-up to
   confirmed at desktop and mobile sizes, coupons, and declined and timed-out payments.
 
+Checked by hand in Grafana on 2026-12-29:
+
+- Clicking from a trace to its logs works.
+
 Not tested:
 
-- Clicking from a trace to its logs, and back, in the Grafana screens.
+- Clicking from a log line back to its trace, in the Grafana screens.
 
 ## Next, in order
 
