@@ -31,3 +31,6 @@ One line each, newest last.
 | 2026-12-29 | A case's reporter is set by the `rootproof case new` command, not by a tool | Text in a complaint must not be able to choose whose data the agent reads. |
 | 2026-12-29 | Frontend flags are read in the Next.js server component, which passes a neutrally named setting; the page renders per request | The browser must never see a flag. |
 | 2026-12-29 | Time waiting for a person or for another run's turn does not count towards a case's 10 minutes | The budget measures investigating, not queueing. |
+| 2026-12-29 | Fix pull requests (V1-18) are in week 4, with their own short design, and re-run the reproduction with `candidate_fix` | The week 4 plan includes them. The spec's scope table still says fix PRs are not in v1. |
+| 2026-12-29 | From week 3, duplicate complaints are linked when the error signature from their confirmed requests, the release and the environment match. A request with no error is never linked | A healthy-looking request would merge unrelated bugs. |
+| 2026-12-29 | Personal data is masked at capture through `data-private` marks, Playwright traces are not stored, and `case_create` takes no screenshot | A picture or trace can't be cleaned reliably afterwards, and a pasted image reaches the model before Rootproof sees it. |
