@@ -1,0 +1,2 @@
+# Made-up value to prove that secret scanning blocks a pull request. Not a real key.
+example_api_key = "id2zJgVplRzshyMTCFtKZKQXkw886SiM3C7cYKnl"
