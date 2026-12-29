@@ -48,12 +48,15 @@ services:
       context: .
       dockerfile: shoplab/frontend/Dockerfile
     restart: unless-stopped
+    environment:
+      FLAGS_URL: http://flags:8002
     ports: ["127.0.0.1:3000:3000"]
     healthcheck:
       <<: *healthcheck
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
     depends_on:
       api: { condition: service_healthy }
+      flags: { condition: service_healthy }
 
   payments:
     <<: *backend
