@@ -6,6 +6,7 @@ The agent here is a real MCP client. Each run resets the shop, so everything in 
 import asyncio
 import json
 import sys
+import time
 from pathlib import Path
 
 import psycopg
@@ -104,15 +105,18 @@ def test_stopping_a_case_ends_its_run_and_the_shop_is_free_again(store):
             await investigate(first, stopped, seen)
             await investigate(second, after, seen)
 
+            when = []
+
             async def stop(progress, total, message) -> None:
-                if progress == 2:
+                if message == "place the order":  # the run then waits 60 s for the order
                     store.stop(stopped)
+                    when.append(time.monotonic())
 
             arguments = FAILS | {"agent_role": "reproducer"}
             ended = await first.call_tool("journey_run", arguments, progress_callback=stop)
-            return json.loads(ended.content[0].text), await ask(
-                second, "journey_run", seen, **FAILS
-            )
+            assert time.monotonic() - when[0] < 40  # it did not sit out the wait
+            next_run = await ask(second, "journey_run", seen, **FAILS)
+            return json.loads(ended.content[0].text), next_run
 
     ended, next_run = asyncio.run(run())
 
