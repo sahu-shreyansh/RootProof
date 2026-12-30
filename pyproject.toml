@@ -6,14 +6,14 @@ requires-python = ">=3.12"
 dependencies = ["httpx>=0.29"]
 
 [project.scripts]
-rootproof = "apps.cli:main"
+rootproof = "rootproof.apps.cli:main"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["apps", "connectors"]
+packages = ["rootproof"]
 
 [tool.uv.workspace]
 members = ["shoplab/backend"]

@@ -7,9 +7,9 @@ from conftest import flags_client, payments_http
 from shoplab.common import db
 from shoplab.flags import control
 
-from apps import cli
-from connectors.shoplab_environment import ShopLabEnvironment
-from connectors.test_environment import EnvironmentFailure, RunLockBusy, RunLockLost
+from rootproof.apps import cli
+from rootproof.connectors.shoplab_environment import ShopLabEnvironment
+from rootproof.connectors.test_environment import EnvironmentFailure, RunLockBusy, RunLockLost
 
 
 @pytest.fixture(autouse=True)

@@ -9,7 +9,7 @@ import uuid
 
 import httpx
 
-from connectors.shoplab_environment import ShopLabEnvironment
+from rootproof.connectors.shoplab_environment import ShopLabEnvironment
 
 API, PAYMENTS, FLAGS = (f"http://localhost:{port}" for port in (8000, 8001, 8002))
 

@@ -685,28 +685,29 @@ Results go in the README after each version: one table per version against basel
 One monorepo holds Rootproof, ShopLab and the benchmark; folders for later versions are added when that version starts.
 
 ```
-rootproof/
-├── apps/
-│   ├── api/               # FastAPI: cases, reviews, approvals, webhooks
-│   ├── worker/            # investigation runner (LangGraph from week 3)
-│   └── dashboard/         # Next.js: intake form, cases, timeline, reports, approvals
-├── core/
-│   ├── cases/             # case model, outcomes, events
-│   ├── understand/        # text + screenshot → hypothesis
-│   ├── evidence/          # trace, log and code lookups, provenance, redaction
-│   ├── reproduce/         # journey runner, low-level browser tools, script export
-│   ├── verify/            # flag toggles, before/after runs
-│   ├── actions/           # staging, approval binding, idempotency
-│   └── models/            # usage and cost records from agent runs
-├── doors/
-│   ├── complaint/         # v1
-│   ├── release/           # v2
-│   ├── alert/             # v3
-│   └── ticket/            # v4
-├── connectors/            # vendor adapters: support, telemetry, code host, messaging
+.                          # the repository
+├── rootproof/             # the Python package: everything below ships in one wheel
+│   ├── apps/
+│   │   ├── api/           # FastAPI: cases, reviews, approvals, webhooks
+│   │   └── worker/        # investigation runner (LangGraph from week 3)
+│   ├── core/
+│   │   ├── cases/         # case model, outcomes, events
+│   │   ├── understand/    # text + screenshot → hypothesis
+│   │   ├── evidence/      # trace, log and code lookups, provenance, redaction
+│   │   ├── reproduce/     # journey runner, low-level browser tools, script export
+│   │   ├── verify/        # flag toggles, before/after runs
+│   │   ├── actions/       # staging, approval binding, idempotency
+│   │   └── models/        # usage and cost records from agent runs
+│   ├── doors/
+│   │   ├── complaint/     # v1
+│   │   ├── release/       # v2
+│   │   ├── alert/         # v3
+│   │   └── ticket/        # v4
+│   ├── connectors/        # vendor adapters: support, telemetry, code host, messaging
+│   ├── tools/             # MCP servers, each with its own permission checks
+│   └── journeys/          # Playwright scripts and regression library
+├── dashboard/             # Next.js: intake form, cases, timeline, reports, approvals
 ├── widget/                # Report a problem button script
-├── tools/                 # MCP servers, each with its own permission checks
-├── journeys/              # Playwright scripts and regression library
 ├── shoplab/               # demo shop, bug flags, ground-truth records
 ├── bench/                 # cases, splits, baselines, scorers, reports
 ├── plugins/               # Claude Code and Codex plugins: manifests, skills, subagent
@@ -743,7 +744,7 @@ Rootproof is built with Claude Code, one task at a time, from this spec and a fe
 
 - Read `docs/spec.md` and the current version's design in `docs/design/` before any task; they are the source of truth.
 - Rootproof never calls an AI model itself; reasoning happens in the user's agent.
-- Every external tool sits behind an interface in `connectors/`; vendor code never leaks into the core.
+- Every external tool sits behind an interface in `rootproof/connectors/`; vendor code never leaks into the core.
 - Every feature has tests, and tests run before a task is called done.
 - No secrets in code or config files; read them from the environment.
 - Small changes: one task per branch and pull request.

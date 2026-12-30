@@ -3,8 +3,8 @@
 import argparse
 import sys
 
-from connectors.shoplab_environment import ShopLabEnvironment
-from connectors.test_environment import EnvironmentFailure
+from rootproof.connectors.shoplab_environment import ShopLabEnvironment
+from rootproof.connectors.test_environment import EnvironmentFailure
 
 
 def main(argv: list[str] | None = None) -> int:

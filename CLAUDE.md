@@ -11,7 +11,7 @@ New here? Read `docs/handoff.md` first: it says what is done, what is tested and
   task. They are the source of truth. `docs/decisions.md` records where we
   settled something the spec left open or got out of date.
 - Rootproof never calls an AI model itself. Reasoning happens in the user's agent.
-- Every external tool sits behind an interface in `connectors/`. Vendor code never leaks
+- Every external tool sits behind an interface in `rootproof/connectors/`. Vendor code never leaks
   into the core.
 - Every feature has tests, and tests run before a task is called done.
 - No secrets in code or config files. Read them from the environment.
