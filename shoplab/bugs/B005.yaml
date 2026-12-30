@@ -9,7 +9,7 @@ assertion: {check: order_created}
 root_cause:
   file: shoplab/backend/shoplab/api/orders.py
   function: _place
-  planted_in: 88e2de86e2106ee408af355f0ea178abbfa41638
+  planted_in: 35f525cff523655254fb6987fe3d9c542a288241
 switch:
   flag: B005
   targets:

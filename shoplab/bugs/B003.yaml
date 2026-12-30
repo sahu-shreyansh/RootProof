@@ -9,7 +9,7 @@ assertion: {check: amount_equals, of: checkout_total, fails_when: undiscounted}
 root_cause:
   file: shoplab/backend/shoplab/api/cart.py
   function: find_coupon
-  planted_in: 027846d8f35b5a8e005a3b26a23c1b9ffe8d61ff
+  planted_in: 2eb0927d8fca348973a3e60c5a08129991ccd4c7
 switch:
   flag: B003
   targets:

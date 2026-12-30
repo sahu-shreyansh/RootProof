@@ -9,7 +9,7 @@ assertion: {check: element_enabled, of: Place order}
 root_cause:
   file: shoplab/frontend/app/checkout/page.tsx
   function: CheckoutPage
-  planted_in: 79fccc48df1cb2815568423b2ab8c4d92ee36a0b
+  planted_in: e6c83b3ef2854250aec11972738231fcb2e6eff6
 switch:
   flag: B002
   targets:

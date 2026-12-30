@@ -9,7 +9,7 @@ assertion: {check: order_status, expect: payment_failed, fails_when: pending, wi
 root_cause:
   file: shoplab/backend/shoplab/api/orders.py
   function: checkout
-  planted_in: 137044d981f883b98e0410e0e0aa3b0911e77a25
+  planted_in: cf74f2a8ee668b5112a39cd770dcfc3c1500bd00
 switch:
   flag: B001
   targets:
