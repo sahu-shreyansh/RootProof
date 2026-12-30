@@ -215,8 +215,8 @@ The demo for v1 shows, in one walkthrough: the original complaint, a saved test 
 6. **Reproduce.** Run the scripted journey in a short-lived sandboxed worker. If no journey fits, or the script passes without failure, the user's agent explores ShopLab itself through Rootproof's low-level browser tools, up to a step and time budget. A successful path is saved as a new Playwright script.
 7. **Assert.** A test assertion checks the specific failure (for example, order status still "pending" 60 seconds after payment). Pass gives **Symptom reproduced**.
 8. **Explain.** Link the reproduced request's trace and log lines to the code path in the repo (file, function, last commit that changed it). Supported hypothesis gives **Likely cause**, with alternatives listed.
-9. **Verify.** Re-run the saved test with the suspected cause switched off (ShopLab bug flag or a candidate fix in the sandbox). Failure disappears and returns when switched back: **Cause verified**.
-10. **Challenge.** Before a report names a cause, a skeptic that has the claim and the evidence, but not the reasoning, challenges it, and the lead investigator answers. The skeptic cannot verify or rule out a cause.
+9. **Challenge.** Once a cause is supported, a skeptic that has the claim and the evidence, but not the reasoning, challenges it, and the lead investigator answers. A report cannot name a cause without this. The skeptic cannot verify or rule out a cause.
+10. **Verify.** Re-run the saved test with the suspected cause switched off (ShopLab bug flag or a candidate fix in the sandbox). Failure disappears and returns when switched back: **Cause verified**.
 11. **Report.** Engineering report and draft issue: summary, outcome label, steps, recording, assertion, trace and log links, code location, what was ruled out, environment details. If nothing confirmed: **Insufficient evidence**, with what was tried and what is needed.
 12. **Review.** An engineer accepts, edits or rejects the report; the feedback is stored on the case.
 
@@ -597,7 +597,7 @@ Eight PostgreSQL tables hold cases, evidence and actions for all four versions; 
 
 The Report a problem button posts to `POST /intake/report` (v1), using an intake key that can only create reports.
 
-**Internal tools for agents (MCP).** v1: `traces.query`, `logs.query`, `release.at`, `journey.run`, `browser.explore`, `repo.locate`, `flag.toggle`; the [v1 design](design/v1.md#mcp-tools) has the current list, including the two challenge tools. v2: `pr.diff`, `regression.list`. v3: `metrics.query`, `deploys.list`, `holmes.investigate`. v4: `shop.order_get`, `shop.refunds_list`, `shop.payment_get`. Every tool enforces its own read scope and destinations.
+**Internal tools for agents (MCP).** v1: `traces.query`, `logs.query`, `release.at`, `journey.run`, `browser.explore`, `repo.locate`, `cause.verify`; the [v1 design](design/v1.md#mcp-tools) has the current list, including the two challenge tools. v2: `pr.diff`, `regression.list`. v3: `metrics.query`, `deploys.list`, `holmes.investigate`. v4: `shop.order_get`, `shop.refunds_list`, `shop.payment_get`. Every tool enforces its own read scope and destinations.
 
 ## Safety, permissions and approvals
 
