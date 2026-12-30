@@ -45,13 +45,13 @@ reset-check: ## Check on the running stack that two resets give identical data (
 	uv run python scripts/reset_check.py
 
 journeys: ## Run the journeys on the running stack (erases the shop's data)
+	@docker rm -f $(BROWSER) >/dev/null 2>&1 || true
+	@trap 'docker rm -f $(BROWSER) >/dev/null 2>&1' EXIT; trap 'exit 130' INT TERM HUP; \
 	docker run -d --rm --init --ipc=host -p 127.0.0.1:3005:3005 --name $(BROWSER) $(PLAYWRIGHT_IMAGE) \
-		npx -y playwright@$(PLAYWRIGHT_VERSION) run-server --host 0.0.0.0 --port 3005
-	@status=1; for i in $$(seq 90); do \
-		if docker logs $(BROWSER) 2>&1 | grep -q Listening; then status=0; break; fi; sleep 1; done; \
-	if [ $$status = 0 ]; then \
-		uv run pytest -q tests/journeys && uv run rootproof journey all --device both || status=1; fi; \
-	docker stop $(BROWSER) >/dev/null; exit $$status
+		npx -y playwright@$(PLAYWRIGHT_VERSION) run-server --host 0.0.0.0 --port 3005 >/dev/null || exit 1; \
+	for i in $$(seq 90); do docker logs $(BROWSER) 2>&1 | grep -q Listening && break; sleep 1; done; \
+	docker logs $(BROWSER) 2>&1 | grep -q Listening || { echo "the browser server did not start"; exit 1; }; \
+	uv run pytest -q tests/journeys && uv run rootproof journey all --device both
 
 secrets: ## Scan the whole git history for secrets
 	docker run --rm -v "$(CURDIR):/repo" zricethezav/gitleaks:v8.30.1 git /repo --redact --verbose
