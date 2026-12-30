@@ -2,6 +2,9 @@
 
 The five records in shoplab/bugs/ are run as written: with their flag off they pass, and with
 it on they fail. Each run resets the shop, so everything in its data is lost.
+
+The five runs with a flag on come first in this file, and the last test reads their traces and
+logs in one go. By then the telemetry has had the other tests' time to arrive.
 """
 
 import json
@@ -95,22 +98,46 @@ def traces_of(request_ids) -> list[str]:
     return [wait_for(lambda id=id: trace(id)) for id in request_ids]
 
 
-def logs_since(started: datetime) -> tuple[str, str]:
-    """What Loki holds, and what the containers printed, since ``started``."""
-    query = {
-        "query": '{service_namespace="shoplab"}',
-        "start": str(int(started.timestamp() * 1e9)),
-        "limit": "5000",
-    }
-    url = f"http://localhost:3100/loki/api/v1/query_range?{urllib.parse.urlencode(query)}"
-    printed = subprocess.run(
-        ["docker", "compose", "logs", "--no-color", "--since", started.isoformat()],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=True,
+def loki_since(started: datetime) -> str:
+    """Everything Loki holds since ``started``, however many pages that takes."""
+    pages, start, limit = [], int(started.timestamp() * 1e9), 5000
+    while True:
+        query = {
+            "query": '{service_namespace="shoplab"}',
+            "start": str(start),
+            "limit": str(limit),
+            "direction": "forward",
+        }
+        url = f"http://localhost:3100/loki/api/v1/query_range?{urllib.parse.urlencode(query)}"
+        pages.append(http(url))
+        streams = json.loads(pages[-1])["data"]["result"]
+        times = [int(value[0]) for stream in streams for value in stream["values"]]
+        if len(times) < limit:
+            return "".join(pages)
+        start = max(max(times), start + 1)
+
+
+def printed_since(started: datetime) -> str:
+    """What the containers printed since ``started``."""
+    command = ["docker", "compose", "logs", "--no-color", "--since", started.isoformat()]
+    return subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=True).stdout
+
+
+# What each run with a flag on did, for the telemetry test at the end.
+flagged: dict[str, tuple[datetime, list[dict]]] = {}
+
+
+@pytest.mark.parametrize("record", RECORDS, ids=lambda r: r["id"])
+def test_a_records_assertion_fails_with_its_flag_on_and_its_result_does_not_name_it(record):
+    trigger = record["trigger"]
+    started = datetime.now(UTC)
+    result = run(
+        trigger["journey"], record["assertion"], trigger["params"], [record["switch"]["flag"]]
     )
-    return http(url), printed.stdout
+    flagged[record["id"]] = (started, result.requests)
+
+    assert result.result == "fail", result.reason
+    assert not FLAG_ID.search(json.dumps(asdict(result)))
 
 
 @pytest.mark.parametrize("record", RECORDS, ids=lambda r: r["id"])
@@ -118,29 +145,6 @@ def test_a_records_assertion_passes_with_its_flag_off(record):
     trigger = record["trigger"]
     result = run(trigger["journey"], record["assertion"], trigger["params"])
     assert (result.result, result.reason) == ("pass", None)
-
-
-@pytest.mark.parametrize("record", RECORDS, ids=lambda r: r["id"])
-def test_a_records_assertion_fails_with_its_flag_on_and_nothing_names_it(record):
-    trigger = record["trigger"]
-    started = datetime.now(UTC)
-    result = run(
-        trigger["journey"], record["assertion"], trigger["params"], [record["switch"]["flag"]]
-    )
-
-    assert result.result == "fail", result.reason
-    assert not FLAG_ID.search(json.dumps(asdict(result)))
-
-    # The telemetry an investigator would read, once it has arrived.
-    api = [r for r in result.requests if r["path"].startswith("/api/")]
-    traces = traces_of(
-        [api[-1]["request_id"]] + [r["request_id"] for r in api if r["submitted_order"]]
-    )
-    time.sleep(5)
-    loki, printed = logs_since(started)
-    assert api[-1]["request_id"] in loki  # the search reaches this run's lines
-    for what, text in [("traces", "".join(traces)), ("Loki", loki), ("containers", printed)]:
-        assert not FLAG_ID.search(text), what
 
 
 def test_a_refused_order_with_valid_details_is_a_failure():
@@ -207,3 +211,21 @@ window.fetch = async (url, init) => {
 };""")
     result = run("checkout", {"check": "element_enabled", "of": "Place order"}, browser=browser)
     assert (result.result, result.reason) == ("pass", None)
+
+
+def test_no_trace_or_log_of_the_runs_with_a_flag_on_names_a_flag():
+    """The telemetry an investigator would read."""
+    assert sorted(flagged) == [r["id"] for r in RECORDS], "run the whole file, not this test alone"
+    started = min(when for when, _ in flagged.values())
+    wanted, last = [], []
+    for _, requests in flagged.values():
+        api = [r for r in requests if r["path"].startswith("/api/")]
+        wanted += [api[-1]["request_id"]] + [r["request_id"] for r in api if r["submitted_order"]]
+        last.append(api[-1]["request_id"])
+
+    traces = traces_of(wanted)
+    # The search reaches every run's lines.
+    loki = wait_for(lambda: (text := loki_since(started)) and all(i in text for i in last) and text)
+    found = {"traces": "".join(traces), "Loki": loki, "containers": printed_since(started)}
+    named = [what for what, text in found.items() if FLAG_ID.search(text)]
+    assert not named
