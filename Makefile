@@ -1,7 +1,9 @@
 # Must match @playwright/test in shoplab/frontend/package.json.
-PLAYWRIGHT_IMAGE = mcr.microsoft.com/playwright:v1.66.1-noble
+PLAYWRIGHT_VERSION = 1.66.1
+PLAYWRIGHT_IMAGE = mcr.microsoft.com/playwright:v$(PLAYWRIGHT_VERSION)-noble
+BROWSER = rootproof-browser
 
-.PHONY: setup up down wipe test lint lint-web format smoke e2e reset-check secrets
+.PHONY: setup up down wipe test lint lint-web format smoke e2e reset-check journeys secrets
 
 setup: ## Install Python and frontend dependencies, and the git hooks
 	uv sync --all-packages
@@ -41,6 +43,15 @@ e2e: ## Browser tests against the running stack
 
 reset-check: ## Check on the running stack that two resets give identical data (erases it)
 	uv run python scripts/reset_check.py
+
+journeys: ## Run the journeys on the running stack (erases the shop's data)
+	@docker rm -f $(BROWSER) >/dev/null 2>&1 || true
+	@trap 'docker rm -f $(BROWSER) >/dev/null 2>&1' EXIT; trap 'exit 130' INT TERM HUP; \
+	docker run -d --rm --init --ipc=host -p 127.0.0.1:3005:3005 --name $(BROWSER) $(PLAYWRIGHT_IMAGE) \
+		npx -y playwright@$(PLAYWRIGHT_VERSION) run-server --host 0.0.0.0 --port 3005 >/dev/null || exit 1; \
+	for i in $$(seq 90); do docker logs $(BROWSER) 2>&1 | grep -q Listening && break; sleep 1; done; \
+	docker logs $(BROWSER) 2>&1 | grep -q Listening || { echo "the browser server did not start"; exit 1; }; \
+	uv run pytest -q tests/journeys && uv run rootproof journey all --device both
 
 secrets: ## Scan the whole git history for secrets
 	docker run --rm -v "$(CURDIR):/repo" zricethezav/gitleaks:v8.30.1 git /repo --redact --verbose

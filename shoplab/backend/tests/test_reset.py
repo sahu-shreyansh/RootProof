@@ -13,7 +13,7 @@ from conftest import flags_client, payments_http, run_worker, sign_in
 from fastapi.testclient import TestClient
 from rq import suspension
 from shoplab.api.main import app as api_app
-from shoplab.common import db
+from shoplab.common import db, settings
 from shoplab.common.queue import orders_queue
 from shoplab.flags import control
 from shoplab.payments import main as payments
@@ -243,3 +243,23 @@ def test_setting_up_the_payment_provider_leaves_no_telemetry():
 
     assert "/charges" in result.everything  # a real charge is traced and logged
     assert "/config" not in result.everything
+
+
+@pytest.mark.parametrize("payment", ["succeed", "decline", "error", "timeout"])
+def test_reset_can_set_the_payment_outcome(payment):
+    token = lock()
+    response = flags_client.post("/reset", json={"token": token, "payment": payment})
+    assert response.status_code == 200
+    assert response.json() == {
+        "environment": settings.ENVIRONMENT,
+        "app_version": settings.RELEASE_VERSION,
+    }
+    assert payments.config.mode == payment
+
+
+def test_reset_refuses_an_unknown_payment_outcome():
+    dirty()
+    before = fingerprint()
+    body = {"token": lock(), "payment": "free"}
+    assert flags_client.post("/reset", json=body).status_code == 422
+    assert fingerprint() == before
