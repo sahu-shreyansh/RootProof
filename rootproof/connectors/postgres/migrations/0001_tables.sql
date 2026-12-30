@@ -3,6 +3,13 @@
 -- Every table has tenant_id, and a row that points at another row points at one of the same
 -- tenant. The normal user, rootproof_app, is granted only what it needs: it deletes nothing.
 
+-- The environment's scenario: how the failing situation is set up. `rootproof scenario set`
+-- writes it, and each new case takes a copy.
+CREATE TABLE environment_scenarios (
+    tenant_id text PRIMARY KEY,
+    scenario  jsonb NOT NULL
+);
+
 CREATE TABLE cases (
     id                  text PRIMARY KEY DEFAULT 'case_' || replace(gen_random_uuid()::text, '-', ''),
     tenant_id           text NOT NULL,
@@ -28,6 +35,7 @@ CREATE TABLE cases (
     closed_at           timestamptz,
     cost                bigint,
     UNIQUE (tenant_id, id),
+    CHECK (duplicate_of <> id),
     FOREIGN KEY (tenant_id, duplicate_of) REFERENCES cases (tenant_id, id)
 );
 
@@ -76,6 +84,7 @@ CREATE TABLE evidence (
     assertion   jsonb,
     run_id      text,
     request_id  text,
+    content     jsonb, -- the run's result, the spans or the log lines
     UNIQUE (tenant_id, case_id, id),
     FOREIGN KEY (tenant_id, case_id) REFERENCES cases (tenant_id, id)
 );
@@ -89,7 +98,13 @@ CREATE TABLE hypotheses (
     suspect          jsonb CHECK (
                          suspect ?& ARRAY['file', 'function']
                              AND suspect - 'file' - 'function' = '{}'::jsonb
-                         OR suspect ? 'service' AND suspect - 'service' = '{}'::jsonb),
+                             AND jsonb_typeof(suspect -> 'file') = 'string'
+                             AND jsonb_typeof(suspect -> 'function') = 'string'
+                             AND suspect ->> 'file' ~ '\S'
+                             AND suspect ->> 'function' ~ '\S'
+                         OR suspect ? 'service' AND suspect - 'service' = '{}'::jsonb
+                             AND jsonb_typeof(suspect -> 'service') = 'string'
+                             AND suspect ->> 'service' ~ '\S'),
     status           text NOT NULL DEFAULT 'open' CHECK (status IN (
                          'open', 'supported', 'verified', 'ruled_out', 'withdrawn')),
     evidence_ids     text[] NOT NULL DEFAULT '{}',
@@ -105,12 +120,12 @@ CREATE TABLE challenges (
     tenant_id           text NOT NULL,
     case_id             text NOT NULL,
     hypothesis_id       text NOT NULL,
-    objections          text NOT NULL,
+    objections          text NOT NULL CHECK (objections ~ '\S'),
     evidence_ids        text[] NOT NULL DEFAULT '{}',
     agent_role          text NOT NULL CHECK (
                             agent_role IN ('lead', 'evidence', 'reproducer', 'skeptic', 'single')),
     created_at          timestamptz NOT NULL DEFAULT clock_timestamp(),
-    answer              text CHECK (answer <> ''),
+    answer              text CHECK (answer ~ '\S'),
     answer_evidence_ids text[] NOT NULL DEFAULT '{}',
     answered_at         timestamptz,
     CHECK ((answer IS NULL) = (answered_at IS NULL)),
@@ -166,7 +181,7 @@ CREATE TABLE request_traces (
     tenant_id    text NOT NULL,
     case_id      text NOT NULL,
     request_id   text NOT NULL,
-    trace_id     text NOT NULL,
+    trace_id     text CHECK (trace_id ~ '\S'), -- filled in once the trace exists
     user_id      text,
     order_id     text,
     environment  text NOT NULL CHECK (environment IN ('staging', 'production')),
@@ -258,6 +273,28 @@ END $$;
 CREATE TRIGGER check_findings BEFORE INSERT OR UPDATE OF findings ON cases
     FOR EACH ROW EXECUTE FUNCTION check_findings();
 
+CREATE FUNCTION keep_trace_id() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF OLD.trace_id IS NOT NULL AND NEW.trace_id IS DISTINCT FROM OLD.trace_id THEN
+        RAISE check_violation USING MESSAGE = 'a trace ID is filled in once';
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER keep_trace_id BEFORE UPDATE OF trace_id ON request_traces
+    FOR EACH ROW EXECUTE FUNCTION keep_trace_id();
+
+-- SECURITY DEFINER, because the user who makes a case can't read the scenario.
+CREATE FUNCTION copy_scenario() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+    NEW.scenario := (SELECT scenario FROM environment_scenarios WHERE tenant_id = NEW.tenant_id);
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER copy_scenario BEFORE INSERT ON cases
+    FOR EACH ROW EXECUTE FUNCTION copy_scenario();
+
 -- What the normal user may do. Nothing is ever deleted, events and evidence are never changed,
 -- and a row never moves to another tenant.
 GRANT USAGE ON SCHEMA public TO rootproof_app;
@@ -273,11 +310,16 @@ GRANT UPDATE (answer, answer_evidence_ids, answered_at) ON challenges TO rootpro
 GRANT UPDATE (status, approved_by, approved_at, expires_at, executed_at, result)
     ON actions TO rootproof_app;
 GRANT UPDATE (verdict, edits, reason) ON reviews TO rootproof_app;
+GRANT UPDATE (trace_id) ON request_traces TO rootproof_app;
 GRANT UPDATE (journey, params, assertion, script_uri) ON saved_tests TO rootproof_app;
 
--- The scenario is the answer. The normal user can set it when a case is made, but can't select
--- it, so `SELECT *` on cases is refused too. Test runs ask for it with case_scenario().
-GRANT INSERT ON cases TO rootproof_app;
+-- The scenario is the answer. The normal user can set the environment's, but reads neither it nor
+-- a case's copy, so `SELECT *` on cases is refused too. Test runs ask with case_scenario().
+-- tenant_id can be selected only because an upsert has to.
+GRANT SELECT (tenant_id), INSERT, UPDATE (scenario) ON environment_scenarios TO rootproof_app;
+GRANT INSERT (id, tenant_id, duplicate_of, door, workflow_status, title, reporter_user_id,
+    hypothesis, findings, budget, outcome, outcome_environment, skill_version, agent_host, model,
+    created_at, closed_at, cost) ON cases TO rootproof_app;
 GRANT SELECT (id, tenant_id, duplicate_of, door, workflow_status, title, reporter_user_id,
     hypothesis, findings, budget, outcome, outcome_environment, skill_version, agent_host, model,
     created_at, closed_at, cost) ON cases TO rootproof_app;

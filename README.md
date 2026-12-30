@@ -19,7 +19,9 @@ Early development. **Rootproof can't investigate a complaint yet.**
 - A reset that puts the shop's data back to the start.
 - Five scripted customer journeys, on desktop and mobile screen sizes.
 - Assertions that tell a specific failure (`fail`) apart from a broken run (`error`).
-- Rootproof's database tables and their migrations. Nothing writes to them yet.
+- Rootproof's database tables and their migrations. The database itself keeps tenants apart, lets
+  events only be added, and lets the scenario be set but not read back. Nothing writes to the
+  tables yet.
 
 **Being built next**
 

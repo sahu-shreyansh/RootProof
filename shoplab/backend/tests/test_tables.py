@@ -25,6 +25,7 @@ TABLES = [
     "actions",
     "cases",
     "challenges",
+    "environment_scenarios",
     "events",
     "evidence",
     "hypotheses",
@@ -595,6 +596,14 @@ def test_claim_changed_at_moves_only_when_the_claim_changes(app):
 SCENARIO = {"flags": ["B999"], "stopped": []}
 
 
+def set_scenario(conn, scenario: dict = SCENARIO, tenant: str = "acme") -> None:
+    conn.execute(
+        "INSERT INTO environment_scenarios (tenant_id, scenario) VALUES (%s, %s)"
+        " ON CONFLICT (tenant_id) DO UPDATE SET scenario = %s",  # excluded.* would be a read
+        (tenant, Jsonb(scenario), Jsonb(scenario)),
+    )
+
+
 @pytest.mark.parametrize(
     "statement",
     [
@@ -608,15 +617,146 @@ SCENARIO = {"flags": ["B999"], "stopped": []}
     ids=["all", "named", "filtered", "whole-row", "returning", "changed"],
 )
 def test_the_scenario_cannot_be_read_with_the_case(app, statement):
-    case(app, scenario=SCENARIO)
+    set_scenario(app)
+    case(app)
     with pytest.raises(REFUSED):
         app.execute(statement)
 
 
 def test_the_scenario_is_read_on_purpose_and_only_by_its_tenant(app):
-    mine = case(app, scenario=SCENARIO)
+    set_scenario(app)
+    mine = case(app)
     read = "SELECT case_scenario(%s, %s)"
 
     assert one(app, read, "acme", mine) == SCENARIO
     assert one(app, read, "globex", mine) is None
     assert json.dumps(app.execute("SELECT id, title FROM cases").fetchall()).count("B999") == 0
+
+
+def test_a_new_case_copies_the_environments_scenario(app):
+    set_scenario(app)
+    set_scenario(app, {"flags": [], "stopped": ["worker"]}, "globex")
+    mine = case(app)
+    set_scenario(app, {"flags": [], "stopped": []})
+
+    read = "SELECT case_scenario('acme', %s)"
+    assert one(app, read, mine) == SCENARIO  # as it was when the case was made
+    assert one(app, read, case(app)) == {"flags": [], "stopped": []}
+
+
+def test_the_normal_user_cannot_set_a_cases_scenario(app):
+    with pytest.raises(REFUSED):
+        case(app, scenario=SCENARIO)
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "SELECT * FROM environment_scenarios",
+        "SELECT scenario FROM environment_scenarios",
+        "SELECT tenant_id FROM environment_scenarios WHERE scenario IS NOT NULL",
+        "UPDATE environment_scenarios SET scenario = scenario",
+        "UPDATE environment_scenarios SET scenario = '{}' RETURNING scenario",
+    ],
+    ids=["all", "named", "filtered", "copied", "returning"],
+)
+def test_the_environments_scenario_can_be_set_and_not_read(app, statement):
+    set_scenario(app)
+    set_scenario(app)
+    with pytest.raises(REFUSED):
+        app.execute(statement)
+
+
+# Filled in once
+
+
+def test_an_empty_trace_id_is_filled_in(app):
+    trace = row(app, "request_traces", case(app), trace_id=None)
+
+    app.execute("UPDATE request_traces SET trace_id = 'abc' WHERE id = %s", (trace,))
+
+    assert one(app, "SELECT trace_id FROM request_traces WHERE id = %s", trace) == "abc"
+
+
+@pytest.mark.parametrize("value", ["'other'", "NULL"], ids=["changed", "emptied"])
+@pytest.mark.parametrize("user", ["app", "admin"])
+def test_a_filled_trace_id_is_never_changed(request, user, value):
+    conn = request.getfixturevalue(user)
+    row(conn, "request_traces", case(conn), trace_id="abc")
+
+    with pytest.raises(errors.CheckViolation, match="filled in once"):
+        conn.execute(f"UPDATE request_traces SET trace_id = {value}")
+
+
+@pytest.mark.parametrize("value", ["", "  "], ids=["empty", "blank"])
+def test_a_trace_id_is_not_filled_with_nothing(app, value):
+    with pytest.raises(errors.CheckViolation):
+        row(app, "request_traces", case(app), trace_id=value)
+
+
+def test_evidence_keeps_its_content(app):
+    content = {"lines": ["payment timed out"]}
+    evidence = row(app, "evidence", case(app), content=content)
+
+    assert one(app, "SELECT content FROM evidence WHERE id = %s", evidence) == content
+
+
+# Nothing blank
+
+
+BLANKS = ["", "   ", "\n\t "]
+BLANK_IDS = ["empty", "spaces", "lines"]
+
+
+@pytest.mark.parametrize("objections", BLANKS, ids=BLANK_IDS)
+def test_a_challenge_needs_objections(app, objections):
+    mine = case(app)
+    hypothesis = row(app, "hypotheses", mine)
+
+    with pytest.raises(errors.CheckViolation):
+        challenge(app, mine, hypothesis, objections=objections)
+
+
+@pytest.mark.parametrize("text", BLANKS, ids=BLANK_IDS)
+def test_a_blank_answer_is_refused(app, text):
+    mine = case(app)
+    challenge_id = challenge(app, mine, row(app, "hypotheses", mine))
+
+    with pytest.raises(errors.CheckViolation):
+        answer(app, challenge_id, text)
+
+
+@pytest.mark.parametrize(
+    "suspect",
+    [
+        {"file": "", "function": "f"},
+        {"file": "a.py", "function": "  "},
+        {"file": 1, "function": "f"},
+        {"file": "a.py", "function": None},
+        {"file": "a.py", "function": ["f"]},
+        {"service": ""},
+        {"service": None},
+        {"service": {"name": "worker"}},
+    ],
+    ids=[
+        "empty-file",
+        "blank-function",
+        "number-file",
+        "null-function",
+        "list-function",
+        "empty-service",
+        "null-service",
+        "object-service",
+    ],
+)
+def test_a_suspects_names_are_text_that_is_not_empty(app, suspect):
+    with pytest.raises(errors.CheckViolation):
+        row(app, "hypotheses", case(app), suspect=suspect)
+
+
+def test_a_case_is_not_a_duplicate_of_itself(app):
+    mine = case(app)
+    app.execute("UPDATE cases SET duplicate_of = %s WHERE id = %s", (case(app), mine))
+
+    with pytest.raises(errors.CheckViolation):
+        app.execute("UPDATE cases SET duplicate_of = id WHERE id = %s", (mine,))

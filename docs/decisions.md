@@ -61,3 +61,5 @@ One line each, newest last.
 | 2026-12-30 | Rootproof has its own PostgreSQL server, on port 5433. | ShopLab's database user is that server's superuser, so a second database on it would be readable to the shop. |
 | 2026-12-30 | Migrations are numbered SQL files applied by `rootproof migrate`, which `make up` runs in a one-off container once the stack is up. | A small runner does what is needed without adding a migration library. |
 | 2026-12-30 | Rootproof runs as a database user that deletes nothing and can't select `cases.scenario`. | The database then holds these rules even if the code has a mistake. |
+| 2026-12-30 | The environment's scenario is in `environment_scenarios`. The normal user writes it but can't read it, and only the database copies it into a case. | No code path can put a chosen scenario on a case, or read one back by accident. |
+| 2026-12-30 | A request's trace ID may start empty and is filled in once. | A run has its request IDs before the trace is stored. |
