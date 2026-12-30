@@ -12,6 +12,7 @@ from typing import Any
 
 STATUSES = ("pending", "confirmed", "payment_failed", "cancelled")
 AMOUNT_FAILURES = ("undiscounted", "wrong_amount")
+WAIT_S = (30, 120)  # how long an order's status may be given
 # The settings each check takes. Those in the second set may be left out.
 SETTINGS = {
     "order_status": ({"expect", "fails_when"}, {"within_s"}),
@@ -44,8 +45,11 @@ class Assertion:
             statuses = (assertion.expect, assertion.fails_when)
             if not set(statuses) <= set(STATUSES) or len(set(statuses)) != 2:
                 raise ValueError(f"expect and fails_when are two of: {', '.join(STATUSES)}")
-            if not isinstance(assertion.within_s, int | float) or assertion.within_s <= 0:
-                raise ValueError("within_s is a number of seconds above 0")
+            shortest, longest = WAIT_S
+            wait = assertion.within_s
+            # Shorter and a healthy shop looks broken. NaN is in no range.
+            if type(wait) not in (int, float) or not shortest <= wait <= longest:
+                raise ValueError(f"within_s is a number of seconds from {shortest} to {longest}")
         if check == "amount_equals" and assertion.fails_when not in AMOUNT_FAILURES:
             raise ValueError(f"fails_when is one of: {', '.join(AMOUNT_FAILURES)}")
         return assertion

@@ -70,3 +70,9 @@ One line each, newest last.
 | 2026-12-30 | A call the budget let in finishes even if another call has since moved the case to `reporting`. | Otherwise a refused call would throw away work already paid for. |
 | 2026-12-30 | An error the design has no code for is `internal`, and its message is only the error's type. | The error's text can quote a name or an address. |
 | 2026-12-30 | `case_create` and `case_open` are refused with `out_of_scope` in a session bound to another case. | A session never moves to a second case. |
+| 2026-12-30 | One `journey_run` takes one browser step. With none left the run is `budget_exhausted`, and the case carries on otherwise. | A run is the unit the agent chooses, and the other tools are still useful. |
+| 2026-12-30 | A run that never started returns `error` with no test or run ID, and keeps no evidence. | There is no app version or environment to record it with. |
+| 2026-12-30 | When the environment can't be set up, the agent is told only that. The environment's own message is dropped. | It can name a flag or a service from the scenario. |
+| 2026-12-30 | A stopped case's run ends at the next journey step or wait, and keeps no evidence. | The kill switch stops work, and a half-run proves nothing. |
+| 2026-12-30 | The browser server is part of the stack, on a network of its own. | `journey_run` needs it at any time, and it must not reach the flag service by name. |
+| 2026-12-31 | The journey says which status an order should reach, from the payment outcome, and `within_s` is 30 to 120. | An agent could otherwise make a healthy shop look broken. |

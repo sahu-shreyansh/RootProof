@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 import sys
 from dataclasses import asdict
 
@@ -17,6 +18,7 @@ from rootproof.core.cases.limits import Limits
 from rootproof.core.masking import Masker
 from rootproof.core.reproduce.assertions import Assertion
 from rootproof.core.reproduce.runner import run_journey
+from rootproof.core.reproduce.testbed import Testbed
 from rootproof.journeys.shoplab import JOURNEYS, fixtures
 
 PARAMS = ("account", "product", "quantity", "coupon", "payment")
@@ -38,6 +40,13 @@ def _parser() -> argparse.ArgumentParser:
     which = stop.add_mutually_exclusive_group(required=True)
     which.add_argument("case_id", nargs="?")
     which.add_argument("--all", action="store_true", help="stop every case")
+    scenario = commands.add_parser(
+        "scenario", help="set up the failing situation that new cases copy"
+    )
+    changes = scenario.add_subparsers(dest="action", required=True)
+    setting = changes.add_parser("set", help="switch bug flags on for test runs")
+    setting.add_argument("--flag", action="append", required=True)
+    changes.add_parser("clear", help="nothing switched on")
     commands.add_parser("migrate", help="create or update Rootproof's own database")
     commands.add_parser("fingerprint", help="print a digest of each part that a reset puts back")
     journey = commands.add_parser("journey", help="run a journey; it resets the environment first")
@@ -68,9 +77,9 @@ def _journeys(args: argparse.Namespace) -> int:
         if args.assertion:
             assertion = Assertion.parse(json.loads(args.assertion))
         for journey, params in runs:  # refuse before anything is reset
-            journey.values(params)
+            values = journey.values(params)
             if assertion:
-                journey.takes(assertion)
+                journey.takes(assertion, values)
     except ValueError as refused:
         print(f"rootproof: {refused}", file=sys.stderr)
         return 2
@@ -129,7 +138,15 @@ def _cases(args: argparse.Namespace) -> int:
         if args.command == "mcp":
             from rootproof.tools.server import serve  # the MCP library is only needed here
 
-            serve(Gate(store, mask, Limits.from_env(os.environ)))
+            testbed = Testbed(JOURNEYS, ShopLabEnvironment(), PlaywrightBrowser())
+            serve(Gate(store, mask, Limits.from_env(os.environ), testbed=testbed))
+        elif args.command == "scenario":
+            flags = getattr(args, "flag", None) or []
+            if not all(re.fullmatch(r"B\d{3}", flag) for flag in flags):
+                print("rootproof: a flag is B and three digits", file=sys.stderr)
+                return 2
+            store.set_scenario(sorted(set(flags)), [])
+            print("scenario set" if flags else "scenario cleared")  # never which
         elif args.action == "new":
             print(store.create_case("cli", args.text, args.claimed_id, args.reporter))
         else:
@@ -151,7 +168,7 @@ def main(argv: list[str] | None = None) -> int:
         return _journeys(args)
     if args.command == "migrate":
         return _migrate()
-    if args.command in ("mcp", "case"):
+    if args.command in ("mcp", "case", "scenario"):
         return _cases(args)
     environment = ShopLabEnvironment()
     try:

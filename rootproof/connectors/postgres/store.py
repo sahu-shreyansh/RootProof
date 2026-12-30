@@ -4,6 +4,7 @@ Every query names the tenant, and every free text is masked here, on its way in.
 inserts evidence, so no tool can store it unmasked.
 """
 
+import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -14,6 +15,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from rootproof.connectors.case_store import StoreFailure
+from rootproof.connectors.test_environment import Scenario
 from rootproof.core.masking import clean
 
 _OWNED = {"evidence": "evidence", "hypothesis": "hypotheses", "challenge": "challenges"}
@@ -30,11 +32,19 @@ def _spent(budget: dict, elapsed_s: float) -> bool:
     )
 
 
+# The columns of a hypothesis that may be written. Those in the second set are JSON.
+_WRITTEN = ("statement", "suspect", "evidence_ids", "alternatives", "status", "withdrawn_reason")
+_JSON = ("suspect", "alternatives")
+
+
 class _Locked:
-    def __init__(self, conn: psycopg.Connection, tenant: str, case_id: str, row: dict) -> None:
-        self._conn, self._case = conn, (tenant, case_id)
+    def __init__(self, store: "PostgresCaseStore", conn, case_id: str, row: dict) -> None:
+        self._store, self._conn, self._case = store, conn, (store.tenant, case_id)
         self.status = row["workflow_status"]
         self.spent = _spent(row["budget"], row["elapsed_s"])
+        self.steps_left = (
+            row["budget"]["limits"]["browser_steps"] - row["budget"]["used"]["browser_steps"]
+        )
 
     def owns(self, kind: str, record_id: str) -> bool:
         query = sql.SQL("SELECT 1 FROM {} WHERE tenant_id = %s AND case_id = %s AND id = %s")
@@ -47,6 +57,86 @@ class _Locked:
             " to_jsonb((budget #>> '{used,tool_calls}')::int + 1))"
             " WHERE tenant_id = %s AND id = %s",
             self._case,
+        )
+
+    def count_step(self) -> None:
+        self._conn.execute(
+            "UPDATE cases SET budget = jsonb_set(budget, '{used,browser_steps}',"
+            " to_jsonb((budget #>> '{used,browser_steps}')::int + 1))"
+            " WHERE tenant_id = %s AND id = %s",
+            self._case,
+        )
+        self.steps_left -= 1
+
+    def save_test(self, journey: str, params: dict, assertion: dict) -> str:
+        """The case's saved test for these, made if there is none."""
+        mask = self._store.mask
+        values = (journey, Jsonb(mask(params)), Jsonb(mask(assertion)))
+        found = self._conn.execute(
+            "SELECT id FROM saved_tests WHERE tenant_id = %s AND case_id = %s"
+            " AND journey = %s AND params = %s AND assertion = %s",
+            (*self._case, *values),
+        ).fetchone()
+        found = (
+            found
+            or self._conn.execute(
+                "INSERT INTO saved_tests (tenant_id, case_id, journey, params, assertion)"
+                " VALUES (%s, %s, %s, %s, %s) RETURNING id",
+                (*self._case, *values),
+            ).fetchone()
+        )
+        return found["id"]
+
+    def add_run(self, **fields: Any) -> str:
+        """A test run's evidence. Its run ID is its own ID."""
+        run_id = f"ev_{uuid.uuid4().hex}"
+        return self._store.insert_evidence(
+            self._conn, self._case[1], "test_run", id=run_id, run_id=run_id, **fields
+        )
+
+    def facts(self) -> list[dict[str, Any]]:
+        """What of each piece of evidence the findings are worked out from."""
+        return self._conn.execute(
+            "SELECT id, type, environment, app_version, content ->> 'result' AS result,"
+            " content ->> 'test_id' AS test_id FROM evidence"
+            " WHERE tenant_id = %s AND case_id = %s ORDER BY captured_at, id",
+            self._case,
+        ).fetchall()
+
+    def hypotheses(self) -> list[dict[str, Any]]:
+        return self._conn.execute(
+            "SELECT id, status, statement, suspect, evidence_ids, alternatives, withdrawn_reason"
+            " FROM hypotheses WHERE tenant_id = %s AND case_id = %s ORDER BY claim_changed_at, id",
+            self._case,
+        ).fetchall()
+
+    def _values(self, fields: dict[str, Any]) -> dict[str, Any]:
+        values = {name: self._store.mask(fields[name]) for name in _WRITTEN if name in fields}
+        return {k: Jsonb(v) if k in _JSON and v is not None else v for k, v in values.items()}
+
+    def add_hypothesis(self, fields: dict[str, Any]) -> str:
+        values = self._values(fields)
+        query = sql.SQL("INSERT INTO hypotheses (tenant_id, case_id, {}) VALUES (%s, %s, {})")
+        query = query.format(
+            sql.SQL(", ").join(map(sql.Identifier, values)),
+            sql.SQL(", ").join([sql.Placeholder()] * len(values)),
+        ) + sql.SQL(" RETURNING id")
+        return self._conn.execute(query, (*self._case, *values.values())).fetchone()["id"]
+
+    def change_hypothesis(self, hypothesis_id: str, fields: dict[str, Any]) -> None:
+        values = self._values(fields)
+        query = sql.SQL(
+            "UPDATE hypotheses SET {} WHERE tenant_id = %s AND case_id = %s AND id = %s"
+        )
+        sets = sql.SQL(", ").join(
+            sql.SQL("{} = %s").format(sql.Identifier(name)) for name in values
+        )
+        self._conn.execute(query.format(sets), (*values.values(), *self._case, hypothesis_id))
+
+    def set_findings(self, findings: dict[str, Any]) -> None:
+        self._conn.execute(
+            "UPDATE cases SET findings = %s WHERE tenant_id = %s AND id = %s",
+            (Jsonb(findings), *self._case),
         )
 
     def move(self, status: str) -> None:
@@ -127,7 +217,7 @@ class PostgresCaseStore:
                 " WHERE tenant_id = %s AND id = %s FOR NO KEY UPDATE",
                 (self.tenant, case_id),
             ).fetchone()
-            yield _Locked(conn, self.tenant, case_id, row)
+            yield _Locked(self, conn, case_id, row)
 
     def view(self, case_id: str) -> dict[str, Any]:
         case = (self.tenant, case_id)
@@ -193,11 +283,17 @@ class PostgresCaseStore:
             )
             return done.rowcount == 1
 
-    def add_evidence(
+    def add_evidence(self, case_id: str, type: str, **fields: Any) -> str:
+        with self._connect() as conn:
+            return self.insert_evidence(conn, case_id, type, **fields)
+
+    def insert_evidence(
         self,
+        conn: psycopg.Connection,
         case_id: str,
         type: str,
         *,
+        id: str | None = None,
         summary: str | None = None,
         content: Any = None,
         uri: str | None = None,
@@ -208,32 +304,65 @@ class PostgresCaseStore:
         run_id: str | None = None,
         request_id: str | None = None,
     ) -> str:
+        """The one place evidence is saved, masked on its way in."""
+
         def stored(value: Any) -> Any:
             return None if value is None else Jsonb(self.mask(value))
 
         def kept(value: str | None) -> str | None:
             return None if value is None else clean(value)
 
+        return conn.execute(
+            "INSERT INTO evidence (id, tenant_id, case_id, type, summary, content, uri,"
+            " app_version, environment, fixture, assertion, run_id, request_id)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
+            (
+                id or f"ev_{uuid.uuid4().hex}",
+                self.tenant,
+                case_id,
+                type,
+                self.mask(summary),
+                stored(content),
+                self.mask(uri),
+                kept(app_version),
+                environment,
+                self.mask(fixture),
+                stored(assertion),
+                kept(run_id),
+                kept(request_id),
+            ),
+        ).fetchone()["id"]
+
+    def scenario(self, case_id: str) -> Scenario:
+        """For a test run, and nothing else: it holds the answer."""
         with self._connect() as conn:
-            return conn.execute(
-                "INSERT INTO evidence (tenant_id, case_id, type, summary, content, uri,"
-                " app_version, environment, fixture, assertion, run_id, request_id)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
-                (
-                    self.tenant,
-                    case_id,
-                    type,
-                    self.mask(summary),
-                    stored(content),
-                    self.mask(uri),
-                    kept(app_version),
-                    environment,
-                    self.mask(fixture),
-                    stored(assertion),
-                    kept(run_id),
-                    kept(request_id),
-                ),
-            ).fetchone()["id"]
+            found = (
+                conn.execute(
+                    "SELECT case_scenario(%s, %s) AS scenario", (self.tenant, case_id)
+                ).fetchone()["scenario"]
+                or {}
+            )
+        return Scenario(frozenset(found.get("flags", ())), frozenset(found.get("stopped", ())))
+
+    def set_scenario(self, flags: list[str], stopped: list[str]) -> None:
+        """What each case made from now on copies. It can't be read back."""
+        scenario = Jsonb({"flags": flags, "stopped": stopped})
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO environment_scenarios (tenant_id, scenario) VALUES (%s, %s)"
+                " ON CONFLICT (tenant_id) DO UPDATE SET scenario = %s",
+                (self.tenant, scenario, scenario),
+            )
+
+    def add_waited(self, case_id: str, seconds: float) -> None:
+        """Time spent waiting for another run's turn does not count against the budget."""
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE cases SET budget = jsonb_set(budget, '{waited_s}',"
+                " to_jsonb((budget ->> 'waited_s')::float + %s))"
+                " WHERE tenant_id = %s AND id = %s",
+                (seconds, self.tenant, case_id),
+            )
 
     def evidence_list(self, case_id: str, type: str | None = None) -> list[dict[str, Any]]:
         with self._connect() as conn:

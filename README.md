@@ -24,10 +24,13 @@ Early development. **Rootproof can't investigate a complaint yet.**
 - The first part of Rootproof's MCP server: an agent can create or open a case, store its
   reading of the complaint and read the case's evidence. Every call is checked, counted and
   recorded, and personal data is masked.
+- Reproducing a failure through those tools: an agent runs a journey against an assertion, the
+  server keeps the run as evidence and works out whether the failure was reproduced, and the
+  agent records possible causes. It never sees which bug was switched on.
 
 **Being built next**
 
-- The MCP tools that reproduce a failure, read the telemetry, verify a cause and finish a case.
+- The MCP tools that read the telemetry, verify a cause and finish a case.
 
 **Planned, not built**
 
@@ -69,6 +72,8 @@ make setup   # install Python and frontend dependencies, and the git hooks
 make up      # build and start everything, and create Rootproof's tables
 ```
 
+The first `make up` also downloads the Playwright browser image, about 2 GB.
+
 | Address | What it is |
 | --- | --- |
 | http://localhost:3000 | ShopLab, the shop itself |
@@ -102,15 +107,26 @@ claude mcp add rootproof \
   --transport stdio -- uv run --directory "$PWD" rootproof mcp
 ```
 
-The tools are `case_create`, `case_open`, `case_get`, `case_set_hypothesis`, `evidence_list` and
-`evidence_get`. To make a case for a complaint yourself, run this in your own terminal:
+The tools are:
+
+| For | Tools |
+| --- | --- |
+| The case | `case_create`, `case_open`, `case_get`, `case_set_hypothesis` |
+| Reproducing | `journey_list`, `journey_run` |
+| Possible causes | `hypothesis_record`, `hypothesis_update`, `hypothesis_withdraw` |
+| Evidence | `evidence_list`, `evidence_get` |
+
+`journey_run` resets the shop, so anything done in it by hand is lost, and it can take over a
+minute. To make a case for a complaint yourself, run this in your own terminal:
 
 ```sh
 export ROOTPROOF_DATABASE_URL=postgresql://rootproof_app:rootproof-app-local@localhost:5433/rootproof
+uv run rootproof scenario set --flag B001   # the planted bug that test runs will have
 uv run rootproof case new --reporter u_asha --text "My order stays pending after I pay"
 ```
 
-It prints the case ID, which you give the agent to open. The URL is the local default; see
+It prints the case ID, which you give the agent to open. A case keeps the scenario that was set
+when it was made. `rootproof scenario clear` switches everything off for the cases made after. The URL is the local default; see
 `.env.example` for the other settings.
 
 ## Commands
@@ -152,6 +168,7 @@ Prefix each with `uv run`.
 | `rootproof migrate` | Create or update Rootproof's tables. `make up` does this for you | Kept |
 | `rootproof mcp` | Serve the tools to one agent session. The agent host starts it | Kept |
 | `rootproof case new` | Create a case for a complaint and print its ID | Kept |
+| `rootproof scenario set --flag <id>` or `scenario clear` | Choose which planted bugs new cases have in their test runs | Kept |
 | `rootproof case stop <id>` or `--all` | Stop cases: no tool works on a stopped case | Kept |
 | `rootproof reset` | Put the shop's data back to the start | **Erases shop data** |
 | `rootproof fingerprint` | Print a digest of each part that a reset puts back | Kept |
@@ -161,9 +178,8 @@ Prefix each with `uv run`.
 environment.
 
 The journeys are `sign_up`, `search`, `add_to_cart`, `checkout` and `order_history`.
-`uv run rootproof journey --help` lists the options. `rootproof journey` needs a Playwright server
-on port 3005: `make journeys` starts one and removes it when it ends, so to run a journey by hand,
-start one with the `docker run` line in the [`Makefile`](Makefile)'s `journeys` target.
+`uv run rootproof journey --help` lists the options. Journeys run in the Playwright server that
+`make up` starts on port 3005.
 
 ## Documentation
 

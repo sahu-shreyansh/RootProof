@@ -17,6 +17,7 @@ from rootproof.connectors.case_store import CaseStore, LockedCase
 from rootproof.core.cases.limits import Limits
 from rootproof.core.cases.tools import ROLES, TOOLS, CaseContext, Refused, Tool
 from rootproof.core.masking import clean
+from rootproof.core.reproduce.testbed import Testbed
 
 NOT_BOUND = "this session is not bound to a case: call case_open with the case ID again"
 # States a case leaves for reporting once its budget is spent.
@@ -38,12 +39,19 @@ class Gate:
         mask: Callable[[Any], Any],
         limits: Limits,
         tools: Mapping[str, Tool] = TOOLS,
+        testbed: Testbed | None = None,
     ) -> None:
         self.store, self.mask, self.limits, self.tools = store, mask, limits, tools
+        self.testbed = testbed
         self.case_id: str | None = None
         self._binding = threading.Lock()
 
-    def call(self, name: str, arguments: Mapping[str, Any] | None = None) -> tuple[bool, dict]:
+    def call(
+        self,
+        name: str,
+        arguments: Mapping[str, Any] | None = None,
+        report: Callable[[str], None] = lambda step: None,
+    ) -> tuple[bool, dict]:
         """Whether the call went ahead, and what to send back. Both are masked."""
         started = time.monotonic()
         name = clean(name)[:MAX_NAME]
@@ -59,8 +67,10 @@ class Gate:
                 raise Refused("invalid", "there is no such tool")
             if size > MAX_ARGUMENTS:
                 raise Refused("invalid", f"the arguments are over {MAX_ARGUMENTS} characters")
-            run = self._bind if tool.target else self._run
-            result, output = run(tool, arguments, given)
+            if tool.target:
+                result, output = self._bind(tool, arguments, given)
+            else:
+                result, output = self._run(tool, arguments, given, report)
             ok, record_on = True, self.case_id
         except Refused as refused:
             ok, output = False, refused.code
@@ -97,7 +107,9 @@ class Gate:
         log.error("%s failed: %s", self.mask(name), type(error).__name__)
         return {"code": "internal", "message": type(error).__name__}
 
-    def _run(self, tool: Tool, arguments: dict, given: dict) -> tuple[dict, str | None]:
+    def _run(
+        self, tool: Tool, arguments: dict, given: dict, report: Callable[[str], None]
+    ) -> tuple[dict, str | None]:
         case_id = self.case_id
         if case_id is None:
             raise Refused("not_bound", NOT_BOUND)
@@ -107,9 +119,12 @@ class Gate:
             refused = self._check(tool, case, arguments, given)
             if refused is None and not case.spent:
                 case.count()
+                if tool.browser_step:
+                    case.count_step()
         if refused:
             raise refused  # outside the block, so a move to reporting is kept
-        return tool.handler(CaseContext(self.store, case_id), self.mask(arguments))
+        context = CaseContext(self.store, case_id, self.testbed, report)
+        return tool.handler(context, self.mask(arguments))
 
     def _check(self, tool: Tool, case: LockedCase, arguments: dict, given: dict) -> Refused | None:
         if case.status == "stopped":
@@ -122,11 +137,19 @@ class Gate:
                 case.move("reporting")
             if not tool.after_budget:
                 return Refused("budget_exhausted", "the case's budget is spent")
+        if tool.browser_step and case.steps_left <= 0:
+            return Refused("budget_exhausted", "the case has no browser steps left")
         for argument, kind in tool.owns.items():
             wanted = arguments.get(argument)
-            if isinstance(wanted, str) and not case.owns(kind, wanted):
-                return Refused("not_found", f"no such {kind} on this case")
-        return _wrong_shape(tool, arguments | given)
+            # Longer lists than any tool takes are turned away by the shape check.
+            for one in wanted[:100] if isinstance(wanted, list) else [wanted]:
+                if isinstance(one, str) and not case.owns(kind, one):
+                    return Refused("not_found", f"no such {kind} on this case")
+        if refused := _wrong_shape(tool, arguments | given):
+            return refused
+        if tool.validate and (why := tool.validate(self.testbed, self.mask(arguments))):
+            return Refused("invalid", why)
+        return None
 
     def _bind(self, tool: Tool, arguments: dict, given: dict) -> tuple[dict, str | None]:
         with self._binding:

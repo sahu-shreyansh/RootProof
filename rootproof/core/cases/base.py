@@ -1,0 +1,74 @@
+"""What a tool is made of. Only the gate runs a handler, and only it makes a ``CaseContext``."""
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+from rootproof.connectors.case_store import CaseStore
+from rootproof.core.reproduce.testbed import Testbed
+
+ROLES = ("lead", "evidence", "reproducer", "skeptic", "single")
+
+
+class Refused(Exception):
+    """A call that may not go ahead. ``code`` is one of the design's error codes."""
+
+    def __init__(self, code: str, message: str, case_id: str | None = None) -> None:
+        super().__init__(message)
+        self.code, self.message, self.case_id = code, message, case_id
+
+
+@dataclass(frozen=True)
+class CaseContext:
+    """The one case a call may read and write."""
+
+    store: CaseStore
+    case_id: str
+    testbed: Testbed | None = None
+    report: Callable[[str], None] = lambda step: None  # says how far a long call has got
+
+
+# A handler returns what the agent sees, and what the event records as the output.
+Handler = Callable[[CaseContext, Mapping[str, Any]], tuple[dict[str, Any], str | None]]
+
+
+@dataclass(frozen=True)
+class Tool:
+    name: str
+    description: str
+    handler: Handler
+    inputs: Mapping[str, Any] = field(default_factory=dict)  # JSON Schema properties
+    required: tuple[str, ...] = ()
+    states: frozenset[str] | None = None  # None: any state but stopped
+    after_budget: bool = False  # still works once the budget is spent
+    browser_step: bool = False  # also takes one of the case's browser steps
+    owns: Mapping[str, str] = field(default_factory=dict)  # argument: kind of record it names
+    # For a tool that binds the session: which case, making it if need be.
+    target: Callable[[CaseStore, Mapping[str, Any]], str] | None = None
+    # What the schema can't say. Returns why not, before anything is counted.
+    validate: Callable[[Testbed | None, Mapping[str, Any]], str | None] | None = None
+
+    @property
+    def schema(self) -> dict[str, Any]:
+        role = {"type": "string", "enum": list(ROLES), "description": "Which agent is calling"}
+        return {
+            "type": "object",
+            "properties": {**self.inputs, "agent_role": role},
+            "required": [*self.required, "agent_role"],
+            "additionalProperties": False,
+        }
+
+
+def text(description: str, limit: int = 2000) -> dict[str, Any]:
+    return {"type": "string", "maxLength": limit, "description": description}
+
+
+def filled(description: str, limit: int = 2000) -> dict[str, Any]:
+    """Text that says something."""
+    return text(description, limit) | {"pattern": "\\S"}
+
+
+def check_not_stopped(status: str) -> None:
+    """The kill switch may have been used since the gate let the call in."""
+    if status == "stopped":
+        raise Refused("stopped", "the case was stopped, and nothing was recorded")

@@ -23,7 +23,16 @@ def build(gate: Gate) -> Server:
         )
 
     async def call_tool(context, params) -> types.CallToolResult:
-        ok, payload = await anyio.to_thread.run_sync(gate.call, params.name, params.arguments)
+        steps = 0
+
+        def report(step: str) -> None:
+            nonlocal steps
+            steps += 1
+            anyio.from_thread.run(context.session.report_progress, steps, None, step)
+
+        ok, payload = await anyio.to_thread.run_sync(
+            gate.call, params.name, params.arguments, report
+        )
         text = types.TextContent(type="text", text=json.dumps(payload))
         return types.CallToolResult(content=[text], is_error=not ok)
 

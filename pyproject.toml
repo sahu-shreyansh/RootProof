@@ -49,3 +49,8 @@ ignore = ["B008", "SIM108"]
 
 [tool.pytest.ini_options]
 testpaths = ["shoplab/backend/tests"]
+# Both mean a test file holds something pytest takes for a test and is not one.
+filterwarnings = [
+    "error::pytest.PytestCollectionWarning",
+    "error::pytest.PytestReturnNotNoneWarning",
+]
