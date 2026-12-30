@@ -14,7 +14,7 @@ What each planted bug is stays out of this page. It is in the
 | `frontend` | 3000 | Next.js shop. Forwards `/api/*` to the API, so the session cookie is same-origin | [`frontend/`](../shoplab/frontend/) |
 | `api` | 8000 | Accounts, products, cart, coupons, checkout, order history | [`api/`](../shoplab/backend/shoplab/api/) |
 | `payments` | 8001 | Mock provider. Can succeed, decline, error or time out (`PUT /config`). Keeps charges in memory | [`payments/`](../shoplab/backend/shoplab/payments/main.py) |
-| `flags` | 8002 | One switch per planted bug, stored in Redis | [`flags/`](../shoplab/backend/shoplab/flags/main.py) |
+| `flags` | 8002 | One switch per planted bug, stored in Redis. Also resets the shop | [`flags/`](../shoplab/backend/shoplab/flags/main.py) |
 | `worker` | | RQ worker: takes stock, confirms the order, records the email | [`worker/`](../shoplab/backend/shoplab/worker/) |
 | `shoplab-seed` | | Runs once: creates the schema and test data | [`seed.py`](../shoplab/backend/shoplab/common/seed.py) |
 
@@ -73,12 +73,30 @@ use, so a switch applies to the next request. If the flag service can't be reach
 fails. The browser is never told of a flag. Every read is a plain `if`/`else`, which tests check.
 The behaviour described on this page is the behaviour with all flags off.
 
+## Reset
+
+`uv run rootproof reset` puts the shop's data back to the start
+([`control.py`](../shoplab/backend/shoplab/flags/control.py)): every table emptied and seeded
+again, identity counters restarted, jobs deleted, flags off, payments back to their defaults and
+their charges forgotten. Telemetry, MinIO and the running services are left as they are.
+`uv run rootproof fingerprint` prints a digest of each of those parts, and `make reset-check`
+shows on the running stack that two resets give identical ones.
+
+- **One run at a time.** A reset needs the run lock, which its holder keeps renewing. A reset by
+  hand waits for it (`--wait`, 180 s by default). `make smoke` and `make e2e` don't take it, so
+  don't reset while they run.
+- **A running job** is waited for, up to 30 s. If it doesn't finish, nothing is changed. The job
+  of a worker that died is discarded. The queue is resumed whether or not the reset works.
+- **Limit:** a request still running from a run that was killed can write after a reset.
+- **Server side only.** No browser calls the reset or the lock.
+
 ## Telemetry
 
 The API, payments and worker send traces and logs over OTLP to the
 [collector](../infra/otel-collector.yaml), which passes traces to Tempo and logs to Loki. The
 setup is in [`telemetry.py`](../shoplab/backend/shoplab/common/telemetry.py). The frontend and
-the flag service send nothing, and flag reads are kept out of traces and logs.
+the flag service send nothing, and flag reads are kept out of traces and logs. Requests that set up
+the payment provider (`/config…`) leave no span and no log line.
 
 - **Request ID.** The API makes a new `req_…` for every request (a client can't choose it) and
   returns it as `X-Request-ID`, with `X-Release-Version`. It is separate from the trace ID.

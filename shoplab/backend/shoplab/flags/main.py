@@ -1,4 +1,4 @@
-"""Bug flag service: one switch per planted bug, stored in Redis.
+"""Bug flag service: one switch per planted bug, stored in Redis. It also resets the shop.
 
 It is deliberately left out of telemetry. See shoplab/common/flags.py.
 """
@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from redis import Redis
 
 from shoplab.common import settings
+from shoplab.flags import control
 from shoplab.flags.registry import FLAGS, Flag
 
 KEY = "shoplab:flags:on"  # a Redis set of the IDs that are on
@@ -19,6 +20,7 @@ app = FastAPI(
     # FastAPI has telemetry of its own, on by default.
     telemetry={"tracing": False, "metrics": False, "logs": False, "auto_configure": False},
 )
+app.include_router(control.router)
 
 
 class FlagState(BaseModel):

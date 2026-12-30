@@ -1,0 +1,245 @@
+"""The control service's reset: what goes back, what stops it, and what it leaves alone."""
+
+import os
+import subprocess
+import sys
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+import httpx
+import pytest
+from conftest import flags_client, payments_http, run_worker, sign_in
+from fastapi.testclient import TestClient
+from rq import suspension
+from shoplab.api.main import app as api_app
+from shoplab.common import db
+from shoplab.common.queue import orders_queue
+from shoplab.flags import control
+from shoplab.payments import main as payments
+from test_flag_leaks import run
+
+TESTS = Path(__file__).parent
+
+
+@pytest.fixture(autouse=True)
+def payments_for_control(monkeypatch):
+    monkeypatch.setattr(control, "_payments", lambda: payments_http.client)
+
+
+def lock() -> str:
+    taken = flags_client.post("/run-lock")
+    assert taken.status_code == 201
+    return taken.json()["token"]
+
+
+def reset(token: str | None = None, **scenario) -> httpx.Response:
+    own = token is None
+    token = lock() if own else token
+    response = flags_client.post("/reset", json={"token": token, "scenario": scenario})
+    if own:
+        flags_client.delete(f"/run-lock/{token}")
+    return response
+
+
+def fingerprint() -> dict[str, str]:
+    return flags_client.get("/fingerprint").json()
+
+
+def dirty(quantity: int = 2, confirm: bool = True) -> None:
+    """Change everything a reset is meant to put back."""
+    payments.reset_config()  # the last call may have left payments declining
+    client = TestClient(api_app)
+    body = {"email": f"new{quantity}@shoplab.test", "name": "New One", "password": "long-enough"}
+    assert client.post("/users", json=body).status_code == 201
+    client.put("/cart/items/p_mug", json={"quantity": quantity})
+    details = {"shipping_name": "New One", "shipping_address": "12 Lake Road, Pune"}
+    assert client.post("/orders", json=details).status_code == 201
+    if confirm:
+        run_worker()
+    sign_in(client, "asha@shoplab.test")
+    client.put("/cart/items/p_pen", json={"quantity": quantity})
+    assert flags_client.put("/flags/B000", json={"enabled": True}).status_code == 200
+    payments.set_config(payments.Config(mode="decline", delay_ms=quantity))
+
+
+def test_two_resets_give_identical_data_whatever_happened_before():
+    dirty(2)
+    assert reset().status_code == 200
+    first = fingerprint()
+    dirty(3, confirm=False)  # leaves a job waiting, as when no worker is running
+    assert fingerprint() != first
+    assert reset().status_code == 200
+    assert fingerprint() == first
+
+
+def test_reset_puts_every_part_back():
+    dirty()
+    dirty(3, confirm=False)
+    assert reset().status_code == 200
+
+    with db.transaction() as conn:
+
+        def count(table):
+            return conn.execute(f"SELECT count(*) AS n FROM {table}").fetchone()["n"]
+
+        assert [count(t) for t in ("users", "sessions", "orders", "cart_items", "emails")] == [
+            3,
+            0,
+            0,
+            0,
+            0,
+        ]
+        mug = conn.execute("SELECT stock FROM products WHERE id = 'p_mug'").fetchone()
+    assert mug["stock"] == 500
+    assert orders_queue().count == 0
+    assert orders_queue().connection.keys("rq:job:*") == []
+    assert not any(f["enabled"] for f in flags_client.get("/flags").json())
+    assert payments.config == payments.config_from_env()
+    assert payments.charges == {}
+    assert not suspension.is_suspended(orders_queue().connection)
+    sign_in(TestClient(api_app), "nora@shoplab.test")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "UPDATE products SET stock = 499 WHERE id = 'p_mug'",
+        "UPDATE users SET name = 'Someone' WHERE id = 'u_ben'",
+        "INSERT INTO cart_items VALUES ('u_ben', 'p_pen', 1)",
+    ],
+    ids=["a-number", "a-name", "a-row"],
+)
+def test_the_fingerprint_notices_one_change(change):
+    before = fingerprint()
+    with db.transaction() as conn:
+        conn.execute(change)
+    assert fingerprint() != before
+
+
+def test_reset_needs_the_run_lock():
+    dirty()
+    before = fingerprint()
+    assert reset(token="not-the-holder").status_code == 409
+    lock()
+    assert reset(token="not-the-holder").status_code == 409
+    assert fingerprint() == before
+
+
+@pytest.mark.parametrize("scenario", [{"flags": ["B000"]}, {"stopped": ["worker"]}])
+def test_a_scenario_cannot_be_applied_yet(scenario):
+    dirty()
+    before = fingerprint()
+    assert reset(**scenario).status_code == 422
+    assert fingerprint() == before
+
+
+def test_the_run_lock_has_one_holder_and_reset_keeps_it():
+    token = lock()
+    assert flags_client.post("/run-lock").status_code == 409
+    assert reset(token).status_code == 200
+    assert flags_client.put(f"/run-lock/{token}").status_code == 204
+    assert flags_client.post("/run-lock").status_code == 409
+    flags_client.delete("/run-lock/not-the-holder")
+    assert flags_client.post("/run-lock").status_code == 409
+    flags_client.delete(f"/run-lock/{token}")
+    assert flags_client.post("/run-lock").status_code == 201
+
+
+def test_a_lock_that_is_not_renewed_expires(monkeypatch):
+    monkeypatch.setattr(control, "LOCK_TTL_S", 0.3)
+    token = lock()
+    time.sleep(0.6)
+    assert flags_client.put(f"/run-lock/{token}").status_code == 409
+    lock()
+
+
+@contextmanager
+def worker(seconds: float):
+    """A real worker process, part of the way through a job that takes ``seconds``."""
+    queue = orders_queue()
+    queue.enqueue("slow_jobs.take", seconds)
+    process = subprocess.Popen(
+        [sys.executable, "-m", "shoplab.worker.main"],
+        env=os.environ | {"PYTHONPATH": str(TESTS)},
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        for _ in range(200):
+            if queue.connection.zcard("rq:wip:orders"):
+                break
+            time.sleep(0.05)
+        else:
+            raise AssertionError("the worker did not start the job")
+        yield process
+    finally:
+        process.kill()
+        process.wait()
+
+
+def test_reset_waits_for_a_running_job():
+    with worker(8):  # longer than a heartbeat lasts, so it must be kept up during the job
+        started = time.monotonic()
+        assert reset().status_code == 200
+        assert time.monotonic() - started > 6
+        assert orders_queue().connection.keys("rq:job:*") == []
+
+
+def test_reset_fails_and_changes_nothing_if_the_job_does_not_finish(monkeypatch):
+    monkeypatch.setattr(control, "JOB_WAIT_S", 2)
+    dirty()
+    with worker(60):
+        before = fingerprint()
+        response = reset()
+        assert response.status_code == 503
+        assert "did not finish" in response.json()["detail"]
+        assert fingerprint() == before
+        assert not suspension.is_suspended(orders_queue().connection)
+
+
+def test_reset_discards_the_job_of_a_killed_worker():
+    with worker(60) as process:
+        process.kill()
+        process.wait()
+        assert orders_queue().connection.zcard("rq:wip:orders") == 1  # still marked as started
+        started = time.monotonic()
+        assert reset().status_code == 200
+        assert time.monotonic() - started < 12
+    assert orders_queue().connection.keys("rq:job:*") == []
+    assert orders_queue().connection.zcard("rq:wip:orders") == 0
+
+
+def test_the_queue_resumes_when_a_reset_fails(monkeypatch):
+    class Failing:
+        def get(self, url):
+            return httpx.Response(200, json=[], request=httpx.Request("GET", "http://x"))
+
+        def post(self, url):
+            raise httpx.ConnectError("payments went away")
+
+        delete = post
+
+    monkeypatch.setattr(control, "_payments", lambda: Failing())
+    assert reset().status_code == 503
+    assert not suspension.is_suspended(orders_queue().connection)
+
+
+CONTROL_CALLS = """
+from fastapi.testclient import TestClient
+from shoplab.payments.main import app
+
+client = TestClient(app)
+client.put("/config", json={"mode": "decline"})
+client.post("/config/reset")
+client.get("/config/charges")
+client.delete("/config/charges")
+client.post("/charges", json={"order_id": "o_seen", "amount": 1})
+"""
+
+
+def test_setting_up_the_payment_provider_leaves_no_telemetry():
+    result = run(CONTROL_CALLS)
+
+    assert "/charges" in result.everything  # a real charge is traced and logged
+    assert "/config" not in result.everything

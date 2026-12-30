@@ -269,12 +269,17 @@ class RequestMiddleware:
     client can never choose one, and returns it with the release version on each response.
     """
 
-    def __init__(self, app, edge: bool = False) -> None:
+    def __init__(self, app, edge: bool = False, quiet: str | None = None) -> None:
         self.app = app
         self.edge = edge
+        self.quiet = quiet
 
     async def __call__(self, scope, receive, send) -> None:
-        if scope["type"] != "http" or scope["path"] == "/healthz":
+        if (
+            scope["type"] != "http"
+            or scope["path"] == "/healthz"
+            or (self.quiet and scope["path"].startswith(self.quiet))
+        ):
             return await self.app(scope, receive, send)
 
         token = None
@@ -328,10 +333,12 @@ class RequestMiddleware:
                 context.detach(token)
 
 
-def instrument_app(app: FastAPI, *, edge: bool = False) -> None:
-    app.add_middleware(RequestMiddleware, edge=edge)
+def instrument_app(app: FastAPI, *, edge: bool = False, quiet: str | None = None) -> None:
+    """``quiet`` is a path prefix whose requests leave no span and no log line."""
+    app.add_middleware(RequestMiddleware, edge=edge, quiet=quiet)
+    excluded = f"healthz,{quiet}" if quiet else "healthz"
     FastAPIInstrumentor.instrument_app(
-        app, excluded_urls="healthz", exclude_spans=["receive", "send"]
+        app, excluded_urls=excluded, exclude_spans=["receive", "send"]
     )
 
 
