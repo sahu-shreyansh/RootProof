@@ -24,6 +24,7 @@ make setup   # Python and frontend dependencies, and git hooks
 make up      # build and start everything
 make smoke   # buy something, force a payment timeout, check the trace and logs
 make e2e     # browser tests
+uv run rootproof reset   # put the shop's data back to the start
 ```
 
 | Address | What it is |
