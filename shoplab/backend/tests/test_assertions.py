@@ -184,8 +184,10 @@ def test_an_assertion_the_journey_cannot_check_is_refused_before_the_reset():
 def test_the_scenario_goes_to_the_reset_and_not_into_the_result():
     environment = FakeEnvironment()
     scenario = Scenario(flags=frozenset({"B005"}))
-    run = run_journey(concluding(True), environment, FakeBrowser(), scenario=scenario)
-    assert environment.scenarios == [scenario]
+    run = run_journey(
+        concluding(True), environment, FakeBrowser(), assertion=CREATED, scenario=scenario
+    )
+    assert (run.result, environment.scenarios) == ("pass", [scenario])
     assert "B005" not in json.dumps(asdict(run))
 
 
