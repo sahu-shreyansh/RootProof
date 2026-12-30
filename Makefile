@@ -10,8 +10,9 @@ setup: ## Install Python and frontend dependencies, and the git hooks
 	cd shoplab/frontend && npm ci
 	uv run pre-commit install
 
-up: ## Build and start everything
+up: ## Build and start everything, and migrate Rootproof's database
 	docker compose up -d --build --wait
+	docker compose run --rm -T --build rootproof-migrate </dev/null
 
 down: ## Stop everything, keep the data
 	docker compose down
@@ -20,7 +21,7 @@ wipe: ## Stop everything and delete the local data
 	docker compose down --volumes
 
 test: ## Unit and API tests (starts PostgreSQL and Redis if needed)
-	docker compose up -d --wait postgres redis
+	docker compose up -d --wait postgres rootproof-postgres redis
 	uv run pytest
 
 lint:

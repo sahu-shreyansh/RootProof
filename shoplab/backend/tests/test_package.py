@@ -14,3 +14,4 @@ def test_the_wheel_holds_only_rootproof(tmp_path):
 
     top = {name.split("/")[0] for name in ZipFile(wheel).namelist()}
     assert top == {"rootproof", "rootproof-0.1.0.dist-info"}
+    assert "rootproof/connectors/postgres/migrations/0001_tables.sql" in ZipFile(wheel).namelist()

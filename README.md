@@ -19,10 +19,11 @@ Early development. **Rootproof can't investigate a complaint yet.**
 - A reset that puts the shop's data back to the start.
 - Five scripted customer journeys, on desktop and mobile screen sizes.
 - Assertions that tell a specific failure (`fail`) apart from a broken run (`error`).
+- Rootproof's database tables and their migrations. Nothing writes to them yet.
 
 **Being built next**
 
-- Rootproof's own database tables, then its MCP server, the way an agent will reach a case.
+- Rootproof's MCP server, the way an agent will reach a case.
 
 **Planned, not built**
 
@@ -61,7 +62,7 @@ and keep the repo in the Linux filesystem (for example `~/code`), not under `/mn
 
 ```sh
 make setup   # install Python and frontend dependencies, and the git hooks
-make up      # build and start everything
+make up      # build and start everything, and create Rootproof's tables
 ```
 
 | Address | What it is |
@@ -72,6 +73,8 @@ make up      # build and start everything
 | http://localhost:8002/docs | Flag service. It holds the answers, so an investigating agent must not reach it |
 | http://localhost:3001/explore | Grafana, for traces (Tempo) and logs (Loki) |
 | http://localhost:9001 | MinIO console |
+
+Rootproof keeps its cases in its own PostgreSQL server, on port 5433, apart from the shop's.
 
 Everything listens on localhost only. The default passwords are for local use. The MinIO console
 takes `rootproof` and `rootproof-local`; [`.env.example`](.env.example) shows what you can change.
@@ -88,22 +91,22 @@ curl -X POST localhost:8001/config/reset
 ## Commands
 
 Run them from the repo. "Erases shop data" means accounts, carts and orders go back to the seed
-data and every flag is switched off.
+data and every flag is switched off. It never touches Rootproof's database.
 
 ### Run and stop
 
 | Command | What it does | Data |
 | --- | --- | --- |
 | `make setup` | Install dependencies and git hooks | Kept |
-| `make up` | Build and start everything | Kept |
+| `make up` | Build and start everything, and bring Rootproof's database up to date | Kept |
 | `make down` | Stop everything | Kept |
-| `make wipe` | Stop everything and delete the local data | **Erases everything**: shop, traces, logs and files |
+| `make wipe` | Stop everything and delete the local data | **Erases everything**: shop, Rootproof's cases, traces, logs and files |
 
 ### Test and check
 
 | Command | What it does | Data |
 | --- | --- | --- |
-| `make test` | Python tests. Starts PostgreSQL and Redis if needed | Kept: they use a separate test database |
+| `make test` | Python tests. Starts PostgreSQL and Redis if needed | Kept: they use separate test databases |
 | `make lint` | Check Python style | Kept |
 | `make format` | Fix Python style; rewrites source files | Kept |
 | `make lint-web` | Lint, type check and unit test the frontend | Kept |
@@ -121,9 +124,13 @@ Prefix each with `uv run`.
 
 | Command | What it does | Data |
 | --- | --- | --- |
+| `rootproof migrate` | Create or update Rootproof's tables. `make up` does this for you | Kept |
 | `rootproof reset` | Put the shop's data back to the start | **Erases shop data** |
 | `rootproof fingerprint` | Print a digest of each part that a reset puts back | Kept |
 | `rootproof journey <name>` | Run one journey, or `all`, resetting first | **Erases shop data** |
+
+`rootproof migrate` reads `ROOTPROOF_DATABASE_ADMIN_URL` and `ROOTPROOF_APP_PASSWORD` from the
+environment.
 
 The journeys are `sign_up`, `search`, `add_to_cart`, `checkout` and `order_history`.
 `uv run rootproof journey --help` lists the options. `rootproof journey` needs a Playwright server

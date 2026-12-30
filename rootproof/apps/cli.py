@@ -2,9 +2,11 @@
 
 import argparse
 import json
+import os
 import sys
 from dataclasses import asdict
 
+from rootproof.connectors import postgres
 from rootproof.connectors.playwright_browser import PlaywrightBrowser
 from rootproof.connectors.shoplab_environment import ShopLabEnvironment
 from rootproof.connectors.test_environment import EnvironmentFailure
@@ -20,6 +22,7 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     reset = commands.add_parser("reset", help="put the test environment back to its starting data")
     reset.add_argument("--wait", type=float, default=180, help="seconds to wait for another run")
+    commands.add_parser("migrate", help="create or update Rootproof's own database")
     commands.add_parser("fingerprint", help="print a digest of each part that a reset puts back")
     journey = commands.add_parser("journey", help="run a journey; it resets the environment first")
     journey.add_argument("name", choices=[*JOURNEYS, "all"])
@@ -75,10 +78,26 @@ def _journeys(args: argparse.Namespace) -> int:
     return 0 if passed else 1
 
 
+def _migrate() -> int:
+    needed = ("ROOTPROOF_DATABASE_ADMIN_URL", "ROOTPROOF_APP_PASSWORD")
+    if missing := [name for name in needed if not os.environ.get(name)]:
+        print(f"rootproof: set {' and '.join(missing)}", file=sys.stderr)
+        return 2
+    try:
+        applied = postgres.migrate(*(os.environ[name] for name in needed))
+    except postgres.MigrationError as refused:
+        print(f"rootproof: {refused}", file=sys.stderr)
+        return 1
+    print("\n".join(f"applied {name}" for name in applied) or "nothing to do")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.command == "journey":
         return _journeys(args)
+    if args.command == "migrate":
+        return _migrate()
     environment = ShopLabEnvironment()
     try:
         if args.command == "reset":

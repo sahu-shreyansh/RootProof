@@ -18,6 +18,38 @@ services:
       interval: 3s
       retries: 20
 
+  # Rootproof's own database: a separate server, so ShopLab's database user does not exist on it
+  # and a ShopLab reset has no way to it.
+  rootproof-postgres:
+    image: postgres:17-alpine
+    command: ["postgres", "-c", "log_min_messages=log"]
+    environment:
+      POSTGRES_USER: rootproof_admin
+      POSTGRES_PASSWORD: ${ROOTPROOF_DB_PASSWORD:-rootproof-local}
+      POSTGRES_DB: rootproof
+    ports: ["127.0.0.1:5433:5432"]
+    volumes: ["rootproof-postgres:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "rootproof_admin", "-d", "rootproof"]
+      interval: 3s
+      retries: 20
+
+  # Brings Rootproof's database up to date. `make up` runs it once the stack is up. It is behind a
+  # profile because `up --wait` fails on a container that exits and that nothing waits for.
+  rootproof-migrate:
+    profiles: ["migrate"]
+    image: rootproof
+    build:
+      context: .
+      dockerfile: infra/rootproof.Dockerfile
+    restart: "no"
+    command: rootproof migrate
+    environment:
+      ROOTPROOF_DATABASE_ADMIN_URL: postgresql://rootproof_admin:${ROOTPROOF_DB_PASSWORD:-rootproof-local}@rootproof-postgres:5432/rootproof
+      ROOTPROOF_APP_PASSWORD: ${ROOTPROOF_APP_PASSWORD:-rootproof-app-local}
+    depends_on:
+      rootproof-postgres: { condition: service_healthy }
+
   redis:
     image: redis:8-alpine
     ports: ["127.0.0.1:6379:6379"]
@@ -73,6 +105,7 @@ services:
 
 volumes:
   postgres:
+  rootproof-postgres:
   redis:
   minio:
   tempo:
