@@ -63,3 +63,10 @@ One line each, newest last.
 | 2026-12-30 | Rootproof runs as a database user that deletes nothing and can't select `cases.scenario`. | The database then holds these rules even if the code has a mistake. |
 | 2026-12-30 | The environment's scenario is in `environment_scenarios`. The normal user writes it but can't read it, and only the database copies it into a case. | No code path can put a chosen scenario on a case, or read one back by accident. |
 | 2026-12-30 | A request's trace ID may start empty and is filled in once. | A run has its request IDs before the trace is stored. |
+| 2026-12-30 | The MCP server uses the official `mcp` SDK's low-level server, over stdio only. | One handler for every call, so no tool can go round the gate. |
+| 2026-12-30 | The tenant is `ROOTPROOF_TENANT`, `local` by default. `rootproof mcp` and `rootproof case` log in as `rootproof_app` and nothing else. | The database's rules hold only for that user. |
+| 2026-12-30 | A case keeps the limits it was first bound with. Binding is not counted. | Reconnecting must not give a case more budget. |
+| 2026-12-30 | Personal data is masked in the store as it writes, and again in what the gate returns. Names are matched whole and by each part. | No handler can store or return text unmasked. |
+| 2026-12-30 | A call the budget let in finishes even if another call has since moved the case to `reporting`. | Otherwise a refused call would throw away work already paid for. |
+| 2026-12-30 | An error the design has no code for is `internal`, and its message is only the error's type. | The error's text can quote a name or an address. |
+| 2026-12-30 | `case_create` and `case_open` are refused with `out_of_scope` in a session bound to another case. | A session never moves to a second case. |

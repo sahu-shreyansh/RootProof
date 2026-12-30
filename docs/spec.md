@@ -15,7 +15,7 @@ Rootproof does that investigation and is honest about how far it got. Every case
 | Version | Door | What it does | Builds on |
 | --- | --- | --- | --- |
 | v1 | Customer complaint | Reproduces a reported bug, links it to backend evidence, verifies the cause, writes an engineering-ready report | Builds the shared core |
-| v2 | Release testing | Tests important journeys on every release, using v1's verified reproductions as regression tests | v1 browser runner and test library |
+| v2 | Release testing | Acts as a QA tester: tests important journeys on every release, or when a person asks, explores for new bugs, using v1's verified reproductions as regression tests | v1 browser runner and test library |
 | v3 | Production alerts | Investigates alerts: what broke, since when, which deploy, with evidence | v1 telemetry tools and evidence model |
 | v4 | Support tickets | Collects evidence on refund, payment and account requests and hands every such case to a person to decide | v1 case model and approvals |
 
@@ -329,13 +329,25 @@ v2 tests every pull request and staging deploy against the journeys that matter,
 
 ### Flow
 
-1. **Trigger.** A GitHub webhook fires when a pull request is opened or updated, or when staging is deployed.
+1. **Trigger.** A GitHub webhook fires when a pull request is opened or updated, or when staging is deployed. A person can also start a test run of the whole app or one feature with `/rootproof:test`.
 2. **Plan.** Rootproof reads the PR title, description and diff, maps changed files to journeys (for example, files under `checkout/` map to the checkout journey), and builds a run plan: all core journeys, all regression tests linked to the changed areas, plus exploratory checks for new behaviour described in the PR.
 3. **Run.** Scripted journeys and regression tests run in parallel sandboxed workers on desktop and mobile sizes. For new behaviour, the adaptive browser agent tries normal, edge and invalid inputs within a budget.
 4. **Judge.** Each step checks assertions, console errors, failed network requests, and visual breakage, judged by the user's agent comparing screenshots with the last good run.
 5. **Confirm.** Any failure is re-run once to rule out flakiness, then checked against the base branch: failing only on the PR means introduced by the change; failing on both means pre-existing.
 6. **Report.** A PR comment (staged for approval in the dashboard, then posted) with passed and failed journeys, evidence for each failure, and a verdict.
 7. **Learn.** A new verified failure becomes a v1-style case with outcome label, and its test joins the regression library.
+
+### Expected behaviour and failure types
+
+A run checks the app against a short expected-behaviour file, and sorts each failure as one of:
+
+| Type | Means |
+| --- | --- |
+| App bug | The app does not do what the file says |
+| Test fault | The test is wrong or out of date |
+| Environment fault | The environment the test ran in is at fault |
+| Flaky | It fails only some of the time |
+| Expected behaviour unclear | The file does not say what should happen |
 
 ### Core journeys
 
@@ -377,6 +389,8 @@ GitHub webhooks and a GitHub App with read access to code and comment access to 
 | V2-7 | Stage the PR comment for approval before posting | Must |
 | V2-8 | Promote verified failures into the regression library | Must |
 | V2-9 | Track flaky tests and quarantine them after repeated flakiness | Should |
+| V2-10 | Let a person start a test run by hand, for the whole app or one feature | Must |
+| V2-11 | Check against a short expected-behaviour file, and sort each failure as app bug, test fault, environment fault, flaky or expected behaviour unclear | Must |
 
 ### v2 is done when
 

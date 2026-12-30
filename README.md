@@ -23,9 +23,13 @@ Early development. **Rootproof can't investigate a complaint yet.**
   events only be added, and lets the scenario be set but not read back. Nothing writes to the
   tables yet.
 
+- The first part of Rootproof's MCP server: an agent can create or open a case, store its
+  reading of the complaint and read the case's evidence. Every call is checked, counted and
+  recorded, and personal data is masked.
+
 **Being built next**
 
-- Rootproof's MCP server, the way an agent will reach a case.
+- The MCP tools that reproduce a failure, read the telemetry, verify a cause and finish a case.
 
 **Planned, not built**
 
@@ -90,6 +94,27 @@ curl -X PUT localhost:8001/config -H 'content-type: application/json' -d '{"mode
 curl -X POST localhost:8001/config/reset
 ```
 
+## Connect an agent
+
+`make up` first. Then, from the repository:
+
+```sh
+claude mcp add rootproof \
+  --env ROOTPROOF_DATABASE_URL=postgresql://rootproof_app:rootproof-app-local@localhost:5433/rootproof \
+  --transport stdio -- uv run --directory "$PWD" rootproof mcp
+```
+
+The tools are `case_create`, `case_open`, `case_get`, `case_set_hypothesis`, `evidence_list` and
+`evidence_get`. To make a case for a complaint yourself, run this in your own terminal:
+
+```sh
+export ROOTPROOF_DATABASE_URL=postgresql://rootproof_app:rootproof-app-local@localhost:5433/rootproof
+uv run rootproof case new --reporter u_asha --text "My order stays pending after I pay"
+```
+
+It prints the case ID, which you give the agent to open. The URL is the local default; see
+`.env.example` for the other settings.
+
 ## Commands
 
 Run them from the repo. "Erases shop data" means accounts, carts and orders go back to the seed
@@ -127,6 +152,9 @@ Prefix each with `uv run`.
 | Command | What it does | Data |
 | --- | --- | --- |
 | `rootproof migrate` | Create or update Rootproof's tables. `make up` does this for you | Kept |
+| `rootproof mcp` | Serve the tools to one agent session. The agent host starts it | Kept |
+| `rootproof case new` | Create a case for a complaint and print its ID | Kept |
+| `rootproof case stop <id>` or `--all` | Stop cases: no tool works on a stopped case | Kept |
 | `rootproof reset` | Put the shop's data back to the start | **Erases shop data** |
 | `rootproof fingerprint` | Print a digest of each part that a reset puts back | Kept |
 | `rootproof journey <name>` | Run one journey, or `all`, resetting first | **Erases shop data** |
