@@ -93,8 +93,10 @@ def test_a_planted_failure_is_reproduced_and_the_scenario_never_seen(store):
 
 
 def test_stopping_a_case_ends_its_run_and_the_shop_is_free_again(store):
+    store.set_scenario(["B001"], [])  # the order then stays pending, and the run waits for it
+    stopped = store.create_case("cli", "It broke")
     store.set_scenario([], [])
-    stopped, after = (store.create_case("cli", "It broke") for _ in range(2))
+    after = store.create_case("cli", "It broke")
 
     async def run() -> tuple[dict, dict]:
         async with Client(server()) as first, Client(server()) as second:
