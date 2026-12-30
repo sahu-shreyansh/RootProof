@@ -3,29 +3,65 @@
 Rootproof turns a vague report that something is broken into a verified, evidence-backed
 answer an engineer can act on. When it cannot verify one, it says so.
 
-Give it a customer complaint such as "my order stays pending after I pay". The goal is to
-reproduce the bug, link it to the exact trace, logs and code, prove the cause by switching it
+The goal: take a customer complaint such as "something went wrong when I tried to buy",
+reproduce the failure, link it to the exact trace, logs and code, prove the cause by switching it
 off, and write the engineering report. The reasoning runs in your own Claude Code or Codex;
-Rootproof supplies the tools and keeps the evidence.
+Rootproof supplies the tools and keeps the evidence. It makes no AI calls of its own.
 
-**Status: early development.** So far this repo holds ShopLab, the demo shop that
-Rootproof will investigate, and its telemetry stack. Rootproof itself is not built yet.
-The plan is in [docs/spec.md](docs/spec.md).
+## Status
+
+Early development. **Rootproof can't investigate a complaint yet.**
+
+**Works today**
+
+- ShopLab, a demo shop with five planted bugs, each behind a flag that is off by default.
+- Traces and logs from the shop in Tempo and Loki, viewed in Grafana.
+- A reset that puts the shop's data back to the start.
+- Five scripted customer journeys, on desktop and mobile screen sizes.
+- Assertions that tell a specific failure (`fail`) apart from a broken run (`error`).
+
+**Being built next**
+
+- Rootproof's own database tables, then its MCP server, the way an agent will reach a case.
+
+**Planned, not built**
+
+- The four agents and the skill that runs them.
+- The server's cause check.
+- Complaint intake, a "Report a problem" button and exploring the shop beyond the scripted
+  journeys.
+- Engineering reports, a dashboard and reviews.
+- A benchmark, Codex support and packaging.
+- Release testing, production alerts and support tickets (versions 2 to 4).
+
+## How it works
+
+This is the [design](docs/design/v1.md). **The agents and the cause check are designed but not
+built.**
+
+Four agents run inside your own Claude Code or Codex and share one case and one budget:
+
+| Agent | Job |
+| --- | --- |
+| Lead investigator | Reads the complaint, decides what to check, states causes and finishes the case |
+| Evidence agent | Finds what the traces, logs and code show |
+| Reproducer | Makes the failure happen in staging and saves the test |
+| Skeptic | Challenges the claimed cause before the report can name it |
+
+The agents do the reasoning. The server records the evidence and decides the outcome. A cause
+counts as verified only through the server's cause check, which uses no AI: it runs the saved
+test with the suspected cause on, off and on again, and the failure has to follow it.
 
 ## Run ShopLab
 
 ShopLab is deliberately buggy and must never be reachable from outside this machine.
 
-You need Docker, [uv](https://docs.astral.sh/uv/), Node 24 and `make`. On Windows, use WSL2 and keep
-the repo in the Linux filesystem (for example `~/code`), not under `/mnt/c`.
+You need Git, Docker, [uv](https://docs.astral.sh/uv/), Node 24 and `make`. On Windows, use WSL2
+and keep the repo in the Linux filesystem (for example `~/code`), not under `/mnt/c`.
 
 ```sh
-make setup   # Python and frontend dependencies, and git hooks
+make setup   # install Python and frontend dependencies, and the git hooks
 make up      # build and start everything
-make smoke   # buy something, force a payment timeout, check the trace and logs
-make e2e     # browser tests
-uv run rootproof reset   # put the shop's data back to the start
-make journeys   # run the five customer journeys in a browser (erases the shop's data)
 ```
 
 | Address | What it is |
@@ -33,20 +69,73 @@ make journeys   # run the five customer journeys in a browser (erases the shop's
 | http://localhost:3000 | ShopLab, the shop itself |
 | http://localhost:8000/docs | ShopLab API |
 | http://localhost:8001/docs | Mock payment provider |
-| http://localhost:8002/docs | Bug flags |
+| http://localhost:8002/docs | Flag service. It holds the answers, so an investigating agent must not reach it |
 | http://localhost:3001/explore | Grafana, for traces (Tempo) and logs (Loki) |
 | http://localhost:9001 | MinIO console |
 
-Everything listens on localhost only. The default passwords are for local use.
+Everything listens on localhost only. The default passwords are for local use. The MinIO console
+takes `rootproof` and `rootproof-local`; [`.env.example`](.env.example) shows what you can change.
 
 The seeded test accounts are `asha@shoplab.test`, `ben@shoplab.test` and `nora@shoplab.test`,
 all with the password `shoplab-demo`. The coupons are `WELCOME10` and `FLAT200`.
 
 ```sh
-# Make every payment time out, then put it back.
-curl -X PUT localhost:8001/config -H 'content-type: application/json' -d '{"mode":"timeout"}'
+# Make the mock provider decline every payment, then put it back.
+curl -X PUT localhost:8001/config -H 'content-type: application/json' -d '{"mode":"decline"}'
 curl -X POST localhost:8001/config/reset
 ```
+
+## Commands
+
+Run them from the repo. "Erases shop data" means accounts, carts and orders go back to the seed
+data and every flag is switched off.
+
+### Run and stop
+
+| Command | What it does | Data |
+| --- | --- | --- |
+| `make setup` | Install dependencies and git hooks | Kept |
+| `make up` | Build and start everything | Kept |
+| `make down` | Stop everything | Kept |
+| `make wipe` | Stop everything and delete the local data | **Erases everything**: shop, traces, logs and files |
+
+### Test and check
+
+| Command | What it does | Data |
+| --- | --- | --- |
+| `make test` | Python tests. Starts PostgreSQL and Redis if needed | Kept: they use a separate test database |
+| `make lint` | Check Python style | Kept |
+| `make format` | Fix Python style; rewrites source files | Kept |
+| `make lint-web` | Lint, type check and unit test the frontend | Kept |
+| `make secrets` | Scan the git history for secrets | Kept |
+| `make smoke` | On the running stack: buy something, make a payment fail, check the trace and logs | Adds an order; switches flags off |
+| `make e2e` | Browser tests against the running stack | Adds accounts and orders; changes flags and payment settings |
+| `make reset-check` | Check that two resets give identical data | **Erases shop data** |
+| `make journeys` | Journey tests, then all five journeys on both screen sizes. Takes about 10 minutes | **Erases shop data** |
+
+`make smoke`, `make e2e` and `make journeys` need `make up` first. Run one of them at a time.
+
+### The `rootproof` command
+
+Prefix each with `uv run`.
+
+| Command | What it does | Data |
+| --- | --- | --- |
+| `rootproof reset` | Put the shop's data back to the start | **Erases shop data** |
+| `rootproof fingerprint` | Print a digest of each part that a reset puts back | Kept |
+| `rootproof journey <name>` | Run one journey, or `all`, resetting first | **Erases shop data** |
+
+The journeys are `sign_up`, `search`, `add_to_cart`, `checkout` and `order_history`.
+`uv run rootproof journey --help` lists the options. `rootproof journey` needs a Playwright server
+on port 3005: `make journeys` starts one and removes it when it ends, so to run a journey by hand,
+start one with the `docker run` line in the [`Makefile`](Makefile)'s `journeys` target.
+
+## Documentation
+
+- [Spec](docs/spec.md): what Rootproof is meant to become, version by version.
+- [v1 design](docs/design/v1.md): how the first version is built.
+- [ShopLab](docs/shoplab.md): the demo shop as it is today.
+- [Decisions](docs/decisions.md): what was settled along the way.
 
 ## Licence
 
