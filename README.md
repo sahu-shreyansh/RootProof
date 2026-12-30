@@ -114,7 +114,7 @@ data and every flag is switched off. It never touches Rootproof's database.
 | `make smoke` | On the running stack: buy something, make a payment fail, check the trace and logs | Adds an order; switches flags off |
 | `make e2e` | Browser tests against the running stack | Adds accounts and orders; changes flags and payment settings |
 | `make reset-check` | Check that two resets give identical data | **Erases shop data** |
-| `make journeys` | Journey tests, then all five journeys on both screen sizes. Takes about 10 minutes | **Erases shop data** |
+| `make journeys` | Journey tests, then all five journeys on both screen sizes. Takes about 5 minutes | **Erases shop data** |
 
 `make smoke`, `make e2e` and `make journeys` need `make up` first. Run one of them at a time.
 
