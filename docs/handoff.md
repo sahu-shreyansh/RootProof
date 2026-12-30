@@ -61,8 +61,11 @@ and `shoplab/bugs/` holds a ground-truth record for `B001` to `B005`.
 
 ## Next, in order
 
-1. The scripted journeys, then their assertions. `rootproof reset` is done; it can't apply a
-   scenario yet. The browser that runs journeys must not call the reset or reach the flag service.
+1. Assertions for the journeys. `rootproof reset` and the five journeys (`make journeys`) are
+   done; a reset can't apply a scenario yet.
+2. The "Short-lived Docker worker" row must cut the browser off from the flag service. Today the
+   browser reaches the host's `localhost` through the Python client, so it could reach it; the
+   journeys just don't call it.
 
 Notes on the frontend:
 
@@ -70,7 +73,8 @@ Notes on the frontend:
   whole shop shares.
 - Browser tests buy from the running shop, so they create accounts and orders and use up stock.
   `make wipe` and then `make up` starts afresh.
-- The Playwright version is in both `package.json` and the `Makefile`. Change them together.
+- The Playwright version is in `package.json`, `pyproject.toml` and the `Makefile`. A test checks
+  that they match.
 
 ## Known limits of the shop
 

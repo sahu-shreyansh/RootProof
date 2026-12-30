@@ -88,7 +88,20 @@ shows on the running stack that two resets give identical ones.
 - **A running job** is waited for, up to 30 s. If it doesn't finish, nothing is changed. The job
   of a worker that died is discarded. The queue is resumed whether or not the reset works.
 - **Limit:** a request still running from a run that was killed can write after a reset.
+- **Payment outcome.** A reset can also set how the payment provider answers.
 - **Server side only.** No browser calls the reset or the lock.
+
+## Journeys
+
+Five scripted journeys ([`rootproof/journeys/shoplab/`](../rootproof/journeys/shoplab/)):
+`sign_up`, `search`, `add_to_cart`, `checkout` and `order_history`. Each run takes the run lock,
+resets the shop, uses a fresh browser and checks at the end that it still holds the lock. Its
+result is `pass` or `error`, with the order ID and every `X-Request-ID` it caused.
+
+`make journeys` runs them all on both screen sizes, in a Playwright server in Docker on port 3005.
+For one of them, with that server running:
+`uv run rootproof journey checkout --device mobile --coupon WELCOME10 --json`.
+A run leaves the shop as it ended, including its payment outcome, until the next reset.
 
 ## Telemetry
 

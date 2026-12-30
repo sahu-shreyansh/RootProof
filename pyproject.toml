@@ -3,7 +3,7 @@ name = "rootproof"
 version = "0.1.0"
 description = "Turns a customer complaint into a verified, evidence-backed bug report"
 requires-python = ">=3.12"
-dependencies = ["httpx>=0.29"]
+dependencies = ["httpx>=0.29", "playwright==1.66.1"]
 
 [project.scripts]
 rootproof = "rootproof.apps.cli:main"
