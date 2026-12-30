@@ -67,6 +67,7 @@ and `shoplab/bugs/` holds a ground-truth record for `B001` to `B005`.
    `rootproof reset`, the five journeys, their assertions (`make journeys`) and the Rootproof
    tables (`rootproof migrate`) are done. A reset applies a scenario's flags, not stopped
    services.
+   `case new --screenshot` is in the design but not built yet.
 2. The "Short-lived Docker worker" row must cut the browser off from the flag service. Today the
    browser reaches the host's `localhost` through the Python client, so it could reach it; the
    journeys just don't call it.

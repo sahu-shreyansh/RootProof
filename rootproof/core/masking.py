@@ -9,16 +9,25 @@ import re
 from collections.abc import Iterable
 from typing import Any
 
-_EMAIL = re.compile(r"[\w.%+-]+@[\w-]+(?:\.[\w-]+)+")
+# It starts only where a run of such characters starts, so long text takes no longer for it.
+_EMAIL = re.compile(r"(?<![\w.%+-])[\w.%+-]+(?:@|%40)[\w-]+(?:\.[\w-]+)+")
+# What the database cannot hold.
+_UNSTORABLE = re.compile("[\x00\ud800-\udfff]")
 # A phone number starts where no word, number or ID is already running.
 _PHONE = re.compile(
     r"(?<![\w.+-])(?:"
     r"\+\d{1,3}(?:[ .()-]{0,2}\d){7,12}"  # with a country code
-    r"|0?[6-9]\d{4}[ -]?\d{5}"  # an Indian mobile number
+    r"|(?:91[ -]?|0)?[6-9]\d{4}[ -]?\d{5}"  # an Indian mobile number
+    r"|(?:91[ -]?|0)?[6-9]\d{3}[ -]\d{3}[ -]\d{3}"  # the same, in groups of 4, 3 and 3
     r"|\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}"  # groups of 3, 3 and 4
     r"|0\d{2,4}[ -]\d{6,8}"  # a landline with its area code
     r")(?![\w-])"
 )
+
+
+def clean(value: str) -> str:
+    """``value`` without NUL characters and lone surrogates."""
+    return _UNSTORABLE.sub("", value)
 
 
 def _any_of(patterns: list[str]) -> re.Pattern | None:
@@ -50,6 +59,7 @@ class Masker:
         return value
 
     def _text(self, text: str) -> str:
+        text = clean(text)
         text = _EMAIL.sub("[email]", text)
         text = _PHONE.sub("[phone]", text)
         if self._addresses:

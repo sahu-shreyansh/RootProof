@@ -20,9 +20,7 @@ Early development. **Rootproof can't investigate a complaint yet.**
 - Five scripted customer journeys, on desktop and mobile screen sizes.
 - Assertions that tell a specific failure (`fail`) apart from a broken run (`error`).
 - Rootproof's database tables and their migrations. The database itself keeps tenants apart, lets
-  events only be added, and lets the scenario be set but not read back. Nothing writes to the
-  tables yet.
-
+  events only be added, and lets the scenario be set but not read back.
 - The first part of Rootproof's MCP server: an agent can create or open a case, store its
   reading of the complaint and read the case's evidence. Every call is checked, counted and
   recorded, and personal data is masked.

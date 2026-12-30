@@ -16,10 +16,17 @@ from jsonschema import Draft202012Validator
 from rootproof.connectors.case_store import CaseStore, LockedCase
 from rootproof.core.cases.limits import Limits
 from rootproof.core.cases.tools import ROLES, TOOLS, CaseContext, Refused, Tool
+from rootproof.core.masking import clean
 
 NOT_BOUND = "this session is not bound to a case: call case_open with the case ID again"
 # States a case leaves for reporting once its budget is spent.
 _INVESTIGATING = ("new", "investigating", "awaiting_answer")
+
+# Sizes, in characters. The longest arguments any tool accepts are well under the first.
+MAX_ARGUMENTS = 100_000
+MAX_EVENT_INPUT = 25_000
+MAX_NAME = 100
+_CUT = " ... [cut]"
 
 log = logging.getLogger("rootproof.gate")
 
@@ -39,14 +46,19 @@ class Gate:
     def call(self, name: str, arguments: Mapping[str, Any] | None = None) -> tuple[bool, dict]:
         """Whether the call went ahead, and what to send back. Both are masked."""
         started = time.monotonic()
-        arguments = dict(arguments or {})
+        name = clean(name)[:MAX_NAME]
+        arguments = {_tidy(key): _tidy(value) for key, value in (arguments or {}).items()}
         role = arguments.pop("agent_role", None)
         given = {} if role is None else {"agent_role": role}
+        # Measured before anything is masked, which takes longer the more there is.
+        size = len(json.dumps(arguments, default=str))
         record_on = self.case_id
         try:
             tool = self.tools.get(name)
             if tool is None:
                 raise Refused("invalid", "there is no such tool")
+            if size > MAX_ARGUMENTS:
+                raise Refused("invalid", f"the arguments are over {MAX_ARGUMENTS} characters")
             run = self._bind if tool.target else self._run
             result, output = run(tool, arguments, given)
             ok, record_on = True, self.case_id
@@ -55,21 +67,35 @@ class Gate:
             result = {"code": refused.code, "message": refused.message}
             record_on = record_on or refused.case_id
         except Exception as error:
-            # Only the type: the text may quote a value, which can be a name or an address.
-            log.error("%s failed: %s", self.mask(name), type(error).__name__)
-            ok, output = False, "internal"
-            result = {"code": "internal", "message": type(error).__name__}
+            ok, output, result = False, "internal", self._internal(name, error)
             record_on = self.case_id
-        if record_on:
-            self.store.record_event(
-                record_on,
-                role if role in ROLES else None,
-                name,
-                json.dumps(self.mask(arguments), default=str),
-                output,
-                round((time.monotonic() - started) * 1000),
-            )
-        return ok, self.mask(json.loads(json.dumps(result, default=_as_text)))
+        try:
+            if record_on:
+                self.store.record_event(
+                    record_on,
+                    role if role in ROLES else None,
+                    name,
+                    self._input(arguments, size),
+                    output,
+                    round((time.monotonic() - started) * 1000),
+                )
+            return ok, self.mask(json.loads(json.dumps(result, default=_as_text)))
+        except Exception as error:
+            return False, self._internal(name, error)
+
+    def _input(self, arguments: dict, size: int) -> str:
+        """What an event keeps of a call's arguments: masked, and only the start of a long one."""
+        if size > MAX_ARGUMENTS:
+            return f"[not kept: {size} characters]"
+        text = json.dumps(self.mask(arguments), default=str)
+        if len(text) <= MAX_EVENT_INPUT:
+            return text
+        return text[: MAX_EVENT_INPUT - len(_CUT)] + _CUT
+
+    def _internal(self, name: str, error: Exception) -> dict:
+        # Only the type: the text may quote a value, which can be a name or an address.
+        log.error("%s failed: %s", self.mask(name), type(error).__name__)
+        return {"code": "internal", "message": type(error).__name__}
 
     def _run(self, tool: Tool, arguments: dict, given: dict) -> tuple[dict, str | None]:
         case_id = self.case_id
@@ -131,6 +157,17 @@ def _wrong_shape(tool: Tool, arguments: dict) -> Refused | None:
         return Refused("invalid", first.message)
     where = ".".join(str(part) for part in first.path if part in tool.schema["properties"])
     return Refused("invalid", f"{where or 'arguments'}: {first.validator} is not met")
+
+
+def _tidy(value: Any) -> Any:
+    """``value`` without the characters that can't be stored, however deeply it is nested."""
+    if isinstance(value, str):
+        return clean(value)
+    if isinstance(value, dict):
+        return {_tidy(key): _tidy(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_tidy(item) for item in value]
+    return value
 
 
 def _as_text(value: Any) -> str:

@@ -571,6 +571,11 @@ def test_a_case_stopped_mid_call_is_not_moved_back(store, admin):
         "Call (415) 555-2671",
         "Call +1 415 555 2671",
         "Call 020-25501234",
+        "Call 919876543210",
+        "Call 91 98765 43210",
+        "Call 9876 543 210",
+        "Call 91 9876 543 210",
+        "Write to a.b%40example.co.in",
     ],
 )
 def test_emails_and_phone_numbers_are_masked(text):
@@ -719,3 +724,108 @@ def test_the_scenario_reaches_no_tool_and_no_event(store, admin):
 
     text = json.dumps(seen) + json.dumps(events(admin, session.case_id))
     assert "B999" not in text and "scenario" not in text and "worker" not in text
+
+
+@pytest.mark.parametrize(
+    "piece",
+    ["a", "a.", "a@", "a%40", "x@a-", "1", "1 ", "9876 ", "+1 ", "12 Lake, ", "Nora "],
+)
+def test_long_text_is_masked_quickly(piece):
+    text = piece * (200_000 // len(piece))
+
+    started = time.monotonic()
+    MASK(text)
+
+    assert time.monotonic() - started < 1
+
+
+# Text that can't be stored
+
+
+ODD = "a\x00b\ud800c"
+
+
+def test_nul_and_lone_surrogates_are_removed_from_what_is_stored(store, admin):
+    session = gate(store)
+    call(session, "case_create", text=f"It broke {ODD}", claimed_ids=[ODD])
+    call(session, "case_set_hypothesis", **HYPOTHESIS | {"page": ODD, "ids": {ODD: ODD}})
+    evidence = store.add_evidence(
+        session.case_id,
+        "log",
+        summary=ODD,
+        content={ODD: [ODD]},
+        uri=ODD,
+        app_version=ODD,
+        fixture=ODD,
+        run_id=ODD,
+        request_id=ODD,
+    )
+    store.create_case("cli", ODD, [ODD], ODD)
+
+    assert call(session, "evidence_get", evidence_id=evidence)["untrusted"]["summary"] == "abc"
+    assert column(admin, "SELECT content::text FROM evidence") == ['{"abc": ["abc"]}']
+    assert column(
+        admin, "SELECT hypothesis ->> 'page' FROM cases WHERE hypothesis IS NOT NULL"
+    ) == ["abc"]
+
+
+@pytest.mark.parametrize("odd", ["\x00", "\ud800"], ids=["nul", "surrogate"])
+def test_odd_characters_in_a_call_are_not_an_error(store, admin, odd):
+    session = bound(store)
+
+    assert refused(session, f"case{odd}_gone") == "invalid"
+    assert events(admin, session.case_id)[-1][2] == "case_gone"
+    assert refused(session, "evidence_get", evidence_id=f"ev_{odd}none") == "not_found"
+    assert refused(gate(store), "case_open", case_id=f"case_{odd}none") == "not_found"
+    call(session, "case_get", agent_role=f"lead{odd}")
+
+
+# Size
+
+
+def test_an_event_keeps_only_the_start_of_a_long_input(store, admin):
+    session = bound(store)
+    call(session, "case_open", case_id=session.case_id)
+    call(session, "case_set_hypothesis", **HYPOTHESIS)
+    long = {name: "x " * 1000 for name in ("page", "user_goal", "last_action", "visible_error")}
+    ids = {f"k{n}": "y" * 100 for n in range(20)}
+    call(session, "case_set_hypothesis", **HYPOTHESIS | long | {"ids": ids, "device": "z " * 1000})
+    refused(session, "case_create", text="w " * 20_000)
+
+    stored = [event[3] for event in events(admin, session.case_id)]
+
+    assert max(map(len, stored)) == 25_000
+    assert [text.endswith("[cut]") for text in stored] == [False, False, False, False, True]
+
+
+def test_oversized_arguments_are_refused_before_they_are_masked(store, admin):
+    session = bound(store)
+    seen = []
+    real = session.mask
+    session.mask = lambda value: seen.append(len(str(value))) or real(value)
+    store.mask = session.mask
+
+    assert refused(session, "case_set_hypothesis", **HYPOTHESIS | {"page": "x" * 200_000}) == (
+        "invalid"
+    )
+    assert refused(session, "case_open", case_id="y" * 200_000) == "invalid"
+    assert refused(session, "z" * 200_000) == "invalid"
+
+    assert max(seen) < 1000
+    assert used(admin, session.case_id) == 0
+
+
+# The record of a call
+
+
+def test_a_call_whose_record_fails_is_internal(store, admin, caplog):
+    session = bound(store)
+
+    def fail(*args, **kwargs):
+        raise psycopg.OperationalError("nora@shoplab.test")
+
+    store.record_event = fail
+    ok, result = session.call("case_get", {"agent_role": "lead"})
+
+    assert (ok, result) == (False, {"code": "internal", "message": "OperationalError"})
+    assert "nora" not in caplog.text

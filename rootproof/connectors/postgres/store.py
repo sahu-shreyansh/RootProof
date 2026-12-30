@@ -14,6 +14,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from rootproof.connectors.case_store import StoreFailure
+from rootproof.core.masking import clean
 
 _OWNED = {"evidence": "evidence", "hypothesis": "hypotheses", "challenge": "challenges"}
 _ELAPSED = (
@@ -210,6 +211,9 @@ class PostgresCaseStore:
         def stored(value: Any) -> Any:
             return None if value is None else Jsonb(self.mask(value))
 
+        def kept(value: str | None) -> str | None:
+            return None if value is None else clean(value)
+
         with self._connect() as conn:
             return conn.execute(
                 "INSERT INTO evidence (tenant_id, case_id, type, summary, content, uri,"
@@ -222,12 +226,12 @@ class PostgresCaseStore:
                     self.mask(summary),
                     stored(content),
                     self.mask(uri),
-                    app_version,
+                    kept(app_version),
                     environment,
                     self.mask(fixture),
                     stored(assertion),
-                    run_id,
-                    request_id,
+                    kept(run_id),
+                    kept(request_id),
                 ),
             ).fetchone()["id"]
 
