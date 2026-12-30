@@ -38,7 +38,7 @@ from rootproof.core.cases.gate import Gate
 from rootproof.core.cases.limits import Limits
 from rootproof.core.reproduce.assertions import Verdict
 from rootproof.core.reproduce.runner import Journey
-from rootproof.core.reproduce.testbed import Testbed
+from rootproof.core.reproduce.testbed import Testbed as Bed
 from rootproof.journeys.shoplab import JOURNEYS
 from rootproof.tools.server import build
 
@@ -64,15 +64,16 @@ class Shop:
         self.environment = FakeEnvironment(**failures)
         self.browser = FakeBrowser()
 
-    def testbed(self, **settings) -> Testbed:
+    def testbed(self, **settings) -> Bed:
         allowed = {
             "account": ("u_asha",),
             "device": ("desktop", "mobile"),
             "payment": ("succeed", "timeout"),
         }
         checks = frozenset({("order_status", None)})
-        journey = Journey("checkout", allowed, lambda *a: self.steps(*a), checks)
-        return Testbed({"checkout": journey}, self.environment, self.browser, **settings)
+        statuses = {"succeed": "confirmed", "timeout": "payment_failed"}
+        journey = Journey("checkout", allowed, lambda *a: self.steps(*a), checks, statuses)
+        return Bed({"checkout": journey}, self.environment, self.browser, **settings)
 
 
 def session(store, shop: Shop, case_id: str | None = None, settings=None, **limits) -> Gate:
@@ -103,7 +104,7 @@ def findings(admin) -> dict:
 
 def test_the_journeys_are_listed_with_what_each_takes_and_checks(store):
     shop = Shop()
-    gate = Gate(store, MASK, Limits(), testbed=Testbed(JOURNEYS, shop.environment, shop.browser))
+    gate = Gate(store, MASK, Limits(), testbed=Bed(JOURNEYS, shop.environment, shop.browser))
     call(gate, "case_create", text="It broke")
 
     listed = call(gate, "journey_list")
@@ -112,7 +113,7 @@ def test_the_journeys_are_listed_with_what_each_takes_and_checks(store):
     assert [j["name"] for j in listed["journeys"]] == list(JOURNEYS)
     assert checkout["params"]["payment"] == ["succeed", "decline", "error", "timeout"]
     assert checkout["params"]["quantity"] == {"from": 1, "to": 99}
-    assert {"check": "order_status"} in checkout["checks"]
+    assert "order_status" in [c["check"] for c in checkout["checks"]]
     assert {"check": "element_enabled", "of": "Place order"} in checkout["checks"]
     assert listed["assertions"]["order_status"] == {
         "needs": ["expect", "fails_when"],
@@ -184,7 +185,9 @@ def test_the_same_journey_and_assertion_are_one_saved_test(store, admin):
     gate = session(store, Shop())
 
     first, again = call(gate, "journey_run", **RUN), call(gate, "journey_run", **RUN)
-    other = call(gate, "journey_run", **RUN | {"params": {"device": "mobile"}})
+    other = call(
+        gate, "journey_run", **RUN | {"params": {"payment": "timeout", "device": "mobile"}}
+    )
 
     assert first["test_id"] == again["test_id"] != other["test_id"]
     assert first["run_id"] != again["run_id"]
@@ -210,7 +213,7 @@ def test_findings_follow_the_runs(store, admin):
     shop.steps = fails
     failed = call(gate, "journey_run", **RUN)
     shop.steps = passes
-    call(gate, "journey_run", **RUN | {"params": {"device": "mobile"}})
+    call(gate, "journey_run", **RUN | {"params": {"payment": "timeout", "device": "mobile"}})
 
     found = findings(admin)["staging"]
     assert (found["reproduction"], found["test_id"]) == ("reproduced", failed["test_id"])
@@ -503,3 +506,55 @@ def test_a_long_run_says_how_far_it_has_got(store):
     asyncio.run(run())
 
     assert said == [(1, "place the order")]
+
+
+# The right status is the journey's to say
+
+
+@pytest.mark.parametrize(
+    ("payment", "wrong"),
+    [
+        ("succeed", "payment_failed"),
+        ("succeed", "cancelled"),
+        ("decline", "confirmed"),
+        ("error", "confirmed"),
+        ("timeout", "confirmed"),
+        ("timeout", "pending"),
+    ],
+)
+@pytest.mark.parametrize("name", ["checkout", "order_history"])
+def test_a_failure_cannot_be_made_up_by_expecting_the_wrong_status(
+    store, admin, name, payment, wrong
+):
+    shop = Shop()
+    gate = Gate(store, MASK, Limits(), testbed=Bed(JOURNEYS, shop.environment, shop.browser))
+    call(gate, "case_create", text="It broke")
+    call(gate, "case_set_hypothesis", **HYPOTHESIS)
+    other = "confirmed" if wrong != "confirmed" else "payment_failed"
+    assertion = {"check": "order_status", "expect": wrong, "fails_when": other}
+    before = used(admin, gate.case_id)
+
+    code = refused(
+        gate, "journey_run", journey=name, params={"payment": payment}, assertion=assertion
+    )
+
+    assert code == "invalid" and used(admin, gate.case_id) == before
+    assert column(admin, "SELECT budget #>> '{used,browser_steps}' FROM cases") == ["0"]
+    assert shop.environment.resets == []
+
+
+def test_the_list_says_the_right_status_for_each_payment_outcome(store):
+    shop = Shop()
+    gate = Gate(store, MASK, Limits(), testbed=Bed(JOURNEYS, shop.environment, shop.browser))
+    call(gate, "case_create", text="It broke")
+
+    journeys = {j["name"]: j for j in call(gate, "journey_list")["journeys"]}
+
+    for name in ("checkout", "order_history"):
+        [status_check] = [c for c in journeys[name]["checks"] if c["check"] == "order_status"]
+        assert status_check["expect_for_payment"] == {
+            "succeed": "confirmed",
+            "decline": "payment_failed",
+            "error": "payment_failed",
+            "timeout": "payment_failed",
+        }

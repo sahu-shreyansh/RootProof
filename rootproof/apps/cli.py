@@ -77,9 +77,9 @@ def _journeys(args: argparse.Namespace) -> int:
         if args.assertion:
             assertion = Assertion.parse(json.loads(args.assertion))
         for journey, params in runs:  # refuse before anything is reset
-            journey.values(params)
+            values = journey.values(params)
             if assertion:
-                journey.takes(assertion)
+                journey.takes(assertion, values)
     except ValueError as refused:
         print(f"rootproof: {refused}", file=sys.stderr)
         return 2

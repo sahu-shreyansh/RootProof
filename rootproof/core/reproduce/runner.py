@@ -64,11 +64,19 @@ class Journey:
     steps: Callable[[Any, Mapping[str, Any], Progress], None]
     # The assertions it can check, as (check, of).
     checks: frozenset[tuple[str, str | None]] = frozenset()
+    # For order_status: the status an order should reach, for each payment outcome. It is the
+    # journey's to say, so that nobody can make up a failure by expecting the wrong one.
+    statuses: Mapping[str, str] = field(default_factory=dict)
 
-    def takes(self, assertion: Assertion) -> None:
+    def takes(self, assertion: Assertion, values: Mapping[str, Any]) -> None:
+        """Raises ValueError unless this journey, run with ``values``, can check ``assertion``."""
         if (assertion.check, assertion.of) not in self.checks:
             of = f" of {assertion.of}" if assertion.of else ""
             raise ValueError(f"{self.name} can't check {assertion.check}{of}")
+        if assertion.check == "order_status":
+            right = self.statuses.get(values.get("payment"))
+            if assertion.expect != right:
+                raise ValueError(f"with this payment outcome, the order should reach {right}")
 
     def values(self, params: Mapping[str, Any]) -> dict[str, Any]:
         """Every parameter's value for one run. Raises ValueError for anything not listed."""
@@ -109,7 +117,7 @@ def run_journey(
     """``scenario`` holds the answer, so it is passed to the reset and kept out of the result."""
     values = journey.values(params or {})
     if assertion:
-        journey.takes(assertion)
+        journey.takes(assertion, values)
     result = Result(journey.name, values)
     deadline = None
 

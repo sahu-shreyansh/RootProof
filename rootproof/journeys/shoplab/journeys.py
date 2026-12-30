@@ -253,13 +253,21 @@ ORDER = ITEM | {
     "payment": ("succeed", "decline", "error", "timeout"),
 }
 
+# How an order should end, by how the payment goes.
+REACHES = {
+    "succeed": "confirmed",
+    "decline": "payment_failed",
+    "error": "payment_failed",
+    "timeout": "payment_failed",
+}
+
 JOURNEYS = {
     journey.name: journey
     for journey in (
         Journey("sign_up", ACCOUNT | DEVICE, sign_up),
         Journey("search", DEVICE | PRODUCT, search),
         Journey("add_to_cart", ITEM, add_to_cart, CART_CHECKS),
-        Journey("checkout", ORDER, checkout, ORDER_CHECKS),
-        Journey("order_history", ORDER, order_history, ORDER_CHECKS),
+        Journey("checkout", ORDER, checkout, ORDER_CHECKS, REACHES),
+        Journey("order_history", ORDER, order_history, ORDER_CHECKS, REACHES),
     )
 }

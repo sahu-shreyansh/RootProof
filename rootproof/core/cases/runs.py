@@ -6,7 +6,7 @@ from typing import Any
 from rootproof.core.cases.base import CaseContext, Tool, check_not_stopped, text
 from rootproof.core.cases.findings import refresh
 from rootproof.core.reproduce.assertions import AMOUNT_FAILURES, SETTINGS, STATUSES, Assertion
-from rootproof.core.reproduce.runner import run_journey
+from rootproof.core.reproduce.runner import Journey, run_journey
 from rootproof.core.reproduce.testbed import Testbed
 
 # Said in place of the environment's own words, which can tell what the scenario holds.
@@ -19,15 +19,19 @@ def _values(listed: Any) -> Any:
     return list(listed)
 
 
+def _check(journey: Journey, check: str, of: str | None) -> dict[str, Any]:
+    listed: dict[str, Any] = {"check": check} | ({"of": of} if of else {})
+    if check == "order_status":
+        listed["expect_for_payment"] = dict(journey.statuses)
+    return listed
+
+
 def _list(case: CaseContext, args: Mapping[str, Any]) -> tuple[dict, str | None]:
     journeys = [
         {
             "name": journey.name,
             "params": {name: _values(listed) for name, listed in journey.allowed.items()},
-            "checks": [
-                {"check": check} | ({"of": of} if of else {})
-                for check, of in sorted(journey.checks, key=str)
-            ],
+            "checks": [_check(journey, check, of) for check, of in sorted(journey.checks, key=str)],
         }
         for journey in case.testbed.journeys.values()
     ]
@@ -43,10 +47,13 @@ def _list(case: CaseContext, args: Mapping[str, Any]) -> tuple[dict, str | None]
 def _validate(testbed: Testbed | None, args: Mapping[str, Any]) -> str | None:
     try:
         journey = testbed.journeys[args["journey"]]
-        journey.values(args["params"])
-        journey.takes(Assertion.parse(args["assertion"]))
+        values = journey.values(args["params"])
+        journey.takes(Assertion.parse(args["assertion"]), values)
     except (KeyError, TypeError, ValueError):
-        return "the journey, params or assertion are not ones journey_list offers"
+        return (
+            "the journey, params or assertion are not ones journey_list offers: an order's expected"
+            " status goes with its payment outcome, and within_s is 30 to 120"
+        )
     return None
 
 

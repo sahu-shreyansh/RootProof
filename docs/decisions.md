@@ -75,3 +75,4 @@ One line each, newest last.
 | 2026-12-30 | When the environment can't be set up, the agent is told only that. The environment's own message is dropped. | It can name a flag or a service from the scenario. |
 | 2026-12-30 | A stopped case's run ends at the next journey step or wait, and keeps no evidence. | The kill switch stops work, and a half-run proves nothing. |
 | 2026-12-30 | The browser server is part of the stack, on a network of its own. | `journey_run` needs it at any time, and it must not reach the flag service by name. |
+| 2026-12-31 | The journey says which status an order should reach, from the payment outcome, and `within_s` is 30 to 120. | An agent could otherwise make a healthy shop look broken. |

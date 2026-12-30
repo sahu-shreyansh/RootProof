@@ -26,7 +26,7 @@ from rootproof.core.cases.tools import ROLES, TOOLS
 from rootproof.core.masking import Masker
 from rootproof.core.reproduce.assertions import Verdict
 from rootproof.core.reproduce.runner import Journey
-from rootproof.core.reproduce.testbed import Testbed
+from rootproof.core.reproduce.testbed import Testbed as Bed
 
 ROOT = Path(__file__).parents[3]
 DB = "rootproof_test_mcp"
@@ -61,19 +61,21 @@ def store(admin):
     return PostgresCaseStore(app_url(DB), "acme", MASK)
 
 
-def testbed() -> Testbed:
+def pretend_shop() -> Bed:
     """A shop that is pretended, where every run passes."""
 
     def steps(page, values, progress):
         progress.conclude(Verdict(True, "as it should be"))
 
     allowed = {"device": ("desktop",), "payment": ("succeed", "timeout")}
-    journey = Journey("checkout", allowed, steps, frozenset({("order_status", None)}))
-    return Testbed({"checkout": journey}, FakeEnvironment(), FakeBrowser())
+    checks = frozenset({("order_status", None)})
+    statuses = {"succeed": "confirmed", "timeout": "payment_failed"}
+    journey = Journey("checkout", allowed, steps, checks, statuses)
+    return Bed({"checkout": journey}, FakeEnvironment(), FakeBrowser())
 
 
 def gate(store, **limits) -> Gate:
-    return Gate(store, MASK, Limits(**limits), testbed=testbed())
+    return Gate(store, MASK, Limits(**limits), testbed=pretend_shop())
 
 
 def a_hypothesis(store, case_id: str) -> str:
@@ -136,7 +138,11 @@ def arguments_for(
         "hypothesis_update": {"hypothesis_id": hypothesis_id, "statement": "reworded"},
         "hypothesis_withdraw": {"hypothesis_id": hypothesis_id, "reason": "not it"},
         "journey_list": {},
-        "journey_run": {"journey": "checkout", "params": {}, "assertion": ASSERTION},
+        "journey_run": {
+            "journey": "checkout",
+            "params": {"payment": "timeout"},
+            "assertion": ASSERTION,
+        },
     }[name]
 
 

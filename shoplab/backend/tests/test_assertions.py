@@ -30,7 +30,7 @@ ROOT = Path(__file__).parents[3]
 RECORDS = [yaml.safe_load(p.read_text()) for p in sorted((ROOT / "shoplab/bugs").glob("B*.yaml"))]
 
 PENDING = Assertion.parse(
-    {"check": "order_status", "expect": "payment_failed", "fails_when": "pending", "within_s": 5}
+    {"check": "order_status", "expect": "payment_failed", "fails_when": "pending", "within_s": 30}
 )
 UNDISCOUNTED = Assertion.parse(
     {"check": "amount_equals", "of": "checkout_total", "fails_when": "undiscounted"}
@@ -46,8 +46,7 @@ ENABLED = Assertion.parse({"check": "element_enabled", "of": "Place order"})
 def test_each_record_can_be_run_as_written(record):
     journey = JOURNEYS[record["trigger"]["journey"]]
     assertion = Assertion.parse(record["assertion"])
-    journey.values(record["trigger"]["params"])
-    journey.takes(assertion)
+    journey.takes(assertion, journey.values(record["trigger"]["params"]))
 
 
 @pytest.mark.parametrize(
@@ -242,3 +241,18 @@ def test_the_command_takes_an_assertion(monkeypatch, capsys):
 def test_the_command_refuses_an_assertion_it_cannot_check(args, capsys):
     assert cli.main(["journey", *args]) == 2
     assert capsys.readouterr().err.startswith("rootproof: ")
+
+
+@pytest.mark.parametrize(
+    "within_s", [0.001, 29.9, 120.1, 1e9, float("inf"), float("nan"), True, "60", None]
+)
+def test_a_wait_outside_30_to_120_seconds_is_refused(within_s):
+    given = {"check": "order_status", "expect": "confirmed", "fails_when": "pending"}
+    with pytest.raises(ValueError):
+        Assertion.parse(given | {"within_s": within_s})
+
+
+@pytest.mark.parametrize("within_s", [30, 60.5, 120])
+def test_a_wait_from_30_to_120_seconds_is_taken(within_s):
+    given = {"check": "order_status", "expect": "confirmed", "fails_when": "pending"}
+    assert Assertion.parse(given | {"within_s": within_s}).within_s == within_s
