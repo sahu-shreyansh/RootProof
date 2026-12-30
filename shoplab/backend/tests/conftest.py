@@ -5,6 +5,7 @@ running shop. The payment provider and flag service are the real apps, called in
 """
 
 import os
+import sys
 
 TEST_DB = "shoplab_test"
 SERVER = os.environ.get("TEST_DATABASE_SERVER", "postgresql://shoplab:shoplab-local@localhost:5432")
@@ -17,6 +18,14 @@ os.environ.pop("OTEL_EXPORTER_OTLP_ENDPOINT", None)
 import httpx  # noqa: E402
 import psycopg  # noqa: E402
 import pytest  # noqa: E402
+
+# Starlette's test client uses httpx2 whenever it is installed, and Rootproof's MCP library brings
+# it in. The shop uses httpx, and would not catch httpx2's errors, so hide it for this one import.
+sys.modules["httpx2"] = None
+import starlette.testclient  # noqa: E402, F401
+
+del sys.modules["httpx2"]
+
 from fastapi.testclient import TestClient  # noqa: E402
 from rq import SimpleWorker  # noqa: E402
 from rq.serializers import JSONSerializer  # noqa: E402

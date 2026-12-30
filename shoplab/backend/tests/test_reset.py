@@ -252,6 +252,8 @@ def test_the_queue_resumes_when_a_reset_fails(monkeypatch):
 
 
 CONTROL_CALLS = """
+import sys
+sys.modules["httpx2"] = None  # as in conftest.py
 from fastapi.testclient import TestClient
 from shoplab.payments.main import app
 
