@@ -21,6 +21,7 @@ from rq import suspension
 
 from shoplab.common import db, seed, settings
 from shoplab.common.queue import worker_is_alive
+from shoplab.flags.registry import FLAGS
 
 LOCK_KEY = "shoplab:control:lock"
 LOCK_TTL_S = 30.0
@@ -144,8 +145,12 @@ def _restore_database() -> None:
 def reset(request: Reset) -> Done:
     if not _renew(request.token):
         raise HTTPException(409, "this run does not hold the lock")
-    if request.scenario.flags or request.scenario.stopped:
-        raise HTTPException(422, "scenarios can't be applied yet")
+    if request.scenario.stopped:
+        raise HTTPException(422, "stopping services isn't possible yet")
+    flags = request.scenario.flags
+    if not all(flag in FLAGS and FLAGS[flag].planted for flag in flags):
+        # Not which one: the message reaches the result of a run.
+        raise HTTPException(422, "the scenario names a flag that can't be switched on")
     try:
         _payments().get("/config/charges").raise_for_status()  # fail before changing anything
         # The expiry lets workers carry on even if this process dies before resuming them.
@@ -156,6 +161,8 @@ def reset(request: Reset) -> Done:
             if keys := _queue_keys():
                 store().delete(*keys)
             store().delete(_flags_key())
+            if flags:
+                store().sadd(_flags_key(), *flags)
             _payments().post("/config/reset").raise_for_status()
             _payments().delete("/config/charges").raise_for_status()
             if "payment" in request.model_fields_set:

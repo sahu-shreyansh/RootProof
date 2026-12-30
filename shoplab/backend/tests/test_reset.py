@@ -16,6 +16,7 @@ from shoplab.api.main import app as api_app
 from shoplab.common import db, settings
 from shoplab.common.queue import orders_queue
 from shoplab.flags import control
+from shoplab.flags.registry import FLAGS, Flag
 from shoplab.payments import main as payments
 from test_flag_leaks import run
 
@@ -126,11 +127,33 @@ def test_reset_needs_the_run_lock():
     assert fingerprint() == before
 
 
-@pytest.mark.parametrize("scenario", [{"flags": ["B000"]}, {"stopped": ["worker"]}])
-def test_a_scenario_cannot_be_applied_yet(scenario):
+def test_reset_refuses_to_stop_services_yet():
     dirty()
     before = fingerprint()
-    assert reset(**scenario).status_code == 422
+    assert reset(stopped=["worker"]).status_code == 422
+    assert fingerprint() == before
+
+
+def flags_on() -> list[str]:
+    return [f["id"] for f in flags_client.get("/flags").json() if f["enabled"]]
+
+
+def test_reset_switches_on_the_scenarios_flags_and_no_others():
+    dirty()  # leaves B000 on
+    assert reset(flags=["B003", "B005"]).status_code == 200
+    assert flags_on() == ["B003", "B005"]
+    assert reset().status_code == 200
+    assert flags_on() == []
+
+
+@pytest.mark.parametrize("bad", ["B999", "B998"], ids=["unknown", "unplanted"])
+def test_a_flag_that_cannot_be_on_is_refused_before_anything_changes(monkeypatch, bad):
+    monkeypatch.setitem(FLAGS, "B998", Flag("B998", "not built yet", False))
+    dirty()
+    before = fingerprint()
+    response = reset(flags=["B003", bad])
+    assert response.status_code == 422
+    assert bad not in response.text
     assert fingerprint() == before
 
 

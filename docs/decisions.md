@@ -50,3 +50,6 @@ One line each, newest last.
 | 2026-12-30 | Journeys are Python, driving a Playwright server in Docker | The server that runs them is Python, and nothing has to be installed on the host. |
 | 2026-12-30 | A reset also sets the payment outcome | It keeps one server-side way of setting up a run, so the browser never talks to the payment provider's settings. |
 | 2026-12-30 | The journeys keep their own list of accounts and products, checked against the seed by a test | The `rootproof` wheel must not import the demo shop. |
+| 2026-12-30 | A refused or unanswered order with no order made is `fail` for `order_created`; a 401 or an empty cart is `error` | Valid details were submitted, so a refusal is what the customer saw. Those two are the script's fault. |
+| 2026-12-30 | `rootproof journey` takes an assertion as JSON, but no flags | A scenario holds the answer. Setting one by hand is the later `rootproof scenario` command. |
+| 2026-12-30 | The flag service writes no access log | Each flag read printed the flag's ID to the container's log. |

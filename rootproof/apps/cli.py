@@ -8,6 +8,7 @@ from dataclasses import asdict
 from rootproof.connectors.playwright_browser import PlaywrightBrowser
 from rootproof.connectors.shoplab_environment import ShopLabEnvironment
 from rootproof.connectors.test_environment import EnvironmentFailure
+from rootproof.core.reproduce.assertions import Assertion
 from rootproof.core.reproduce.runner import run_journey
 from rootproof.journeys.shoplab import JOURNEYS
 
@@ -25,6 +26,9 @@ def _parser() -> argparse.ArgumentParser:
     journey.add_argument("--device", choices=["desktop", "mobile", "both"], default="desktop")
     for name in PARAMS:
         journey.add_argument(f"--{name}", type=int if name == "quantity" else str)
+    journey.add_argument(
+        "--assert", dest="assertion", help="what should happen, as JSON: see docs/design/v1.md"
+    )
     journey.add_argument("--wait", type=float, default=180, help="seconds to wait for another run")
     journey.add_argument("--json", action="store_true", help="print each run's full result")
     return parser
@@ -40,9 +44,14 @@ def _journeys(args: argparse.Namespace) -> int:
         # With "all", each journey takes the values it has a use for.
         params = {k: v for k, v in given.items() if args.name != "all" or k in journey.allowed}
         runs += [(journey, params | {"device": device}) for device in devices]
+    assertion = None
     try:
-        for journey, params in runs:
-            journey.values(params)  # refuse before anything is reset
+        if args.assertion:
+            assertion = Assertion.parse(json.loads(args.assertion))
+        for journey, params in runs:  # refuse before anything is reset
+            journey.values(params)
+            if assertion:
+                journey.takes(assertion)
     except ValueError as refused:
         print(f"rootproof: {refused}", file=sys.stderr)
         return 2
@@ -50,7 +59,12 @@ def _journeys(args: argparse.Namespace) -> int:
     passed = True
     for journey, params in runs:
         result = run_journey(
-            journey, ShopLabEnvironment(), PlaywrightBrowser(), params, wait_s=args.wait
+            journey,
+            ShopLabEnvironment(),
+            PlaywrightBrowser(),
+            params,
+            wait_s=args.wait,
+            assertion=assertion,
         )
         passed = passed and result.result == "pass"
         if args.json:
