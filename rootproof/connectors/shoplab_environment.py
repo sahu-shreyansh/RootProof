@@ -11,7 +11,12 @@ from contextlib import contextmanager, suppress
 
 import httpx
 
-from connectors.test_environment import EnvironmentFailure, RunLockBusy, RunLockLost, Scenario
+from rootproof.connectors.test_environment import (
+    EnvironmentFailure,
+    RunLockBusy,
+    RunLockLost,
+    Scenario,
+)
 
 URL = os.environ.get("SHOPLAB_CONTROL_URL") or "http://localhost:8002"
 

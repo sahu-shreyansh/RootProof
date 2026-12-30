@@ -46,3 +46,4 @@ One line each, newest last.
 | 2026-12-29 | Reset and the run lock are endpoints of ShopLab's flag service, called only by Rootproof's server side | It is already hidden from the agent and sends no telemetry, and `docker compose exec` would not work from an isolated worker. |
 | 2026-12-29 | The orders worker has its own heartbeat | RQ's stops while a job runs in the worker process, so a dead worker's job looked like a running one for minutes. |
 | 2026-12-29 | Seed accounts have a fixed password salt and creation time | So that two seeded databases are identical. They are public test accounts. |
+| 2026-12-30 | Rootproof's Python code is one package, `rootproof/`, and the dashboard sits outside it in `dashboard/` | Top-level names such as `apps` or `connectors` in the wheel could clash with a user's own code. |
