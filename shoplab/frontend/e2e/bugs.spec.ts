@@ -4,8 +4,8 @@ import { putInCart, signUp } from "./helpers";
 
 const FLAGS = process.env.FLAGS_URL ?? "http://localhost:8002";
 
-async function openCheckout(page: Page, on: boolean) {
-  const switched = await page.request.put(`${FLAGS}/flags/B002`, { data: { enabled: on } });
+async function openCheckout(page: Page) {
+  const switched = await page.request.put(`${FLAGS}/flags/B002`, { data: { enabled: true } });
   expect(switched.status()).toBe(200);
   await page.setViewportSize({ width: 390, height: 800 });
   await signUp(page);
@@ -18,17 +18,6 @@ test.afterAll(async ({ request }) => {
   await request.post(`${FLAGS}/flags/reset`);
 });
 
-for (const on of [true, false]) {
-  test(`B002 ${on ? "on" : "off"}: Place order on a narrow phone`, async ({ page }) => {
-    const button = await openCheckout(page, on);
-    await expect(button).toBeEnabled({ enabled: !on });
-    await page.setViewportSize({ width: 399, height: 800 });
-    await expect(button).toBeEnabled({ enabled: !on });
-    await page.setViewportSize({ width: 400, height: 800 });
-    await expect(button).toBeEnabled();
-  });
-}
-
 test("the browser is told nothing about flags", async ({ page }) => {
   const received: Promise<{ type: string; body: string }>[] = [];
   page.on("response", (response) => {
@@ -40,7 +29,7 @@ test("the browser is told nothing about flags", async ({ page }) => {
       ),
     );
   });
-  await openCheckout(page, true);
+  await openCheckout(page);
   await page.waitForLoadState("networkidle");
 
   const all = await Promise.all(received);

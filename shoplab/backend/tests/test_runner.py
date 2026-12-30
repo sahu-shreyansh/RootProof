@@ -21,6 +21,7 @@ ROOT = Path(__file__).parents[3]
 class FakeEnvironment:
     def __init__(self, reset_error=None, check_error=None):
         self.resets = []
+        self.scenarios = []
         self.reset_error = reset_error
         self.check_error = check_error
 
@@ -32,6 +33,7 @@ class FakeEnvironment:
         if self.reset_error:
             raise self.reset_error
         self.resets.append(payment)
+        self.scenarios.append(scenario)
         return ResetDone(environment="staging", app_version="9.9")
 
     def check(self):
