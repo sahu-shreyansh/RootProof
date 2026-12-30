@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import httpx
+import psycopg
 import pytest
 from conftest import flags_client, payments_http, run_worker, sign_in
 from fastapi.testclient import TestClient
@@ -19,6 +20,8 @@ from shoplab.flags import control
 from shoplab.flags.registry import FLAGS, Flag
 from shoplab.payments import main as payments
 from test_flag_leaks import run
+
+from rootproof.connectors import postgres
 
 TESTS = Path(__file__).parent
 
@@ -286,3 +289,25 @@ def test_reset_refuses_an_unknown_payment_outcome():
     body = {"token": lock(), "payment": "free"}
     assert flags_client.post("/reset", json=body).status_code == 422
     assert fingerprint() == before
+
+
+def rootproof_rows(conn) -> list:
+    return conn.execute("SELECT id, tenant_id, title, created_at FROM cases ORDER BY id").fetchall()
+
+
+def test_a_reset_leaves_rootproofs_database_alone():
+    password = os.environ.get("ROOTPROOF_DB_PASSWORD", "rootproof-local")
+    server = os.environ.get("TEST_ROOTPROOF_SERVER", "localhost:5433")
+    url = f"postgresql://rootproof_admin:{password}@{server}/rootproof"
+    postgres.migrate(url, os.environ.get("ROOTPROOF_APP_PASSWORD", "rootproof-app-local"))
+    with psycopg.connect(url, autocommit=True) as conn:
+        kept = conn.execute(
+            "INSERT INTO cases (tenant_id, door, title) VALUES ('reset-test', 'complaint', 'kept')"
+            " RETURNING id"
+        ).fetchone()[0]
+        try:
+            before = rootproof_rows(conn)
+            assert reset().status_code == 200
+            assert rootproof_rows(conn) == before
+        finally:
+            conn.execute("DELETE FROM cases WHERE id = %s", (kept,))

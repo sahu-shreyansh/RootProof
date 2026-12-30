@@ -1071,6 +1071,7 @@ source = { editable = "." }
 dependencies = [
     { name = "httpx" },
     { name = "playwright" },
+    { name = "psycopg", extra = ["binary"] },
 ]
 
 [package.dev-dependencies]
@@ -1085,6 +1086,7 @@ dev = [
 requires-dist = [
     { name = "httpx", specifier = ">=0.29" },
     { name = "playwright", specifier = "==1.66.1" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.3" },
 ]
 
 [package.metadata.requires-dev]

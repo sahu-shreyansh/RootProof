@@ -61,8 +61,9 @@ and `shoplab/bugs/` holds a ground-truth record for `B001` to `B005`.
 
 ## Next, in order
 
-1. The Rootproof tables, then the MCP server. `rootproof reset`, the five journeys and their
-   assertions are done (`make journeys`). A reset applies a scenario's flags, not stopped services.
+1. The MCP server, with the challenge tools and the rule for naming a cause. `rootproof reset`,
+   the five journeys, their assertions (`make journeys`) and the Rootproof tables
+   (`rootproof migrate`) are done. A reset applies a scenario's flags, not stopped services.
 2. The "Short-lived Docker worker" row must cut the browser off from the flag service. Today the
    browser reaches the host's `localhost` through the Python client, so it could reach it; the
    journeys just don't call it.
