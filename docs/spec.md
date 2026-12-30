@@ -88,7 +88,7 @@ Rootproof owns the case lifecycle, evidence model, investigation decisions and r
 
 &#91;embedded content: Rootproof architecture · 4 doors, 1 shared core, tools by version\]
 
-Rootproof does not contain its own AI brain. The thinking (reading the complaint and screenshot, forming hypotheses, choosing what to check next, writing the report) is done by the user's own Claude Code or Codex, guided by Rootproof's skills. Rootproof supplies the tools and keeps the record: case state, evidence, the four outcomes, verification runs and approvals. Third-party tools sit behind small interfaces inside Rootproof's MCP server, so any of them can be swapped without touching the rest.
+Rootproof does not contain its own AI brain. The thinking (reading the complaint and screenshot, forming hypotheses, choosing what to check next, writing the report) is done by the user's own Claude Code or Codex, guided by Rootproof's skills. In v1 it is split between four agents there: a lead investigator, an evidence agent, a reproducer and a skeptic. Rootproof supplies the tools and keeps the record: case state, evidence, the four outcomes, verification runs and approvals. Third-party tools sit behind small interfaces inside Rootproof's MCP server, so any of them can be swapped without touching the rest.
 
 ## How people use Rootproof
 
@@ -98,7 +98,7 @@ This follows the providers' rules. Anthropic does not let third-party developers
 
 | Form | How a user gets it | Notes |
 | --- | --- | --- |
-| Claude Code plugin (main) | Add the Rootproof marketplace (a GitHub repo) and install the plugin | Bundles the Rootproof skills, a subagent and the MCP server ([plugins](https://code.claude.com/docs/en/plugins)); also works in the Claude Code VS Code extension |
+| Claude Code plugin (main) | Add the Rootproof marketplace (a GitHub repo) and install the plugin | Bundles the Rootproof skills, the agent definitions and the MCP server ([plugins](https://code.claude.com/docs/en/plugins)); also works in the Claude Code VS Code extension |
 | Codex plugin | Install from the plugin list or add the MCP server | Same MCP server and skills packaged for Codex ([Codex plugins](https://developers.openai.com/plugins/build/plugins.md)) |
 | Standalone MCP server | `pip install rootproof` or a Docker image, then add it to any MCP client | Works in Cursor, VS Code Copilot and other MCP hosts |
 | Self-hosted team server | Docker Compose with the team's own credentials | Needed for always-on webhooks in v2 to v4, when no one is at an agent; the team supplies its own API key or runs its own headless agent |
@@ -216,8 +216,22 @@ The demo for v1 shows, in one walkthrough: the original complaint, a saved test 
 7. **Assert.** A test assertion checks the specific failure (for example, order status still "pending" 60 seconds after payment). Pass gives **Symptom reproduced**.
 8. **Explain.** Link the reproduced request's trace and log lines to the code path in the repo (file, function, last commit that changed it). Supported hypothesis gives **Likely cause**, with alternatives listed.
 9. **Verify.** Re-run the saved test with the suspected cause switched off (ShopLab bug flag or a candidate fix in the sandbox). Failure disappears and returns when switched back: **Cause verified**.
-10. **Report.** Engineering report and draft issue: summary, outcome label, steps, recording, assertion, trace and log links, code location, what was ruled out, environment details. If nothing confirmed: **Insufficient evidence**, with what was tried and what is needed.
-11. **Review.** An engineer accepts, edits or rejects the report; the feedback is stored on the case.
+10. **Challenge.** Before a report names a cause, a skeptic that has the claim and the evidence, but not the reasoning, challenges it, and the lead investigator answers. The skeptic cannot verify or rule out a cause.
+11. **Report.** Engineering report and draft issue: summary, outcome label, steps, recording, assertion, trace and log links, code location, what was ruled out, environment details. If nothing confirmed: **Insufficient evidence**, with what was tried and what is needed.
+12. **Review.** An engineer accepts, edits or rejects the report; the feedback is stored on the case.
+
+### Agents
+
+Four agents run inside the user's Claude Code or Codex, and Rootproof still makes no model calls.
+
+| Agent | Job |
+| --- | --- |
+| Lead investigator | Reads the complaint, decides what to check, states and verifies causes, finishes the case |
+| Evidence agent | Finds what traces, logs, releases and code show |
+| Reproducer | Makes the failure happen in staging and saves the test |
+| Skeptic | Challenges the claimed cause |
+
+All four share one case, one session and one budget, and the server enforces every rule whichever agent calls. Each event records the caller's role, which is self-reported and never used for access control. Where subagents are not available, one agent does every job. Tools, inputs and outputs for each are in the [v1 design](design/v1.md#agents).
 
 ### Report a problem button
 
@@ -288,6 +302,8 @@ A small button inside the app captures the context a customer never types, so mo
 | V1-16 | Enforce per-case budget: steps, minutes, model spend | Must |
 | V1-17 | Suggest a fix in every report, matched to the evidence: a specific change for a verified cause, a direction to look for a likely cause | Must |
 | V1-18 | After approval, the user's agent drafts a fix PR with a test that fails before and passes after; Rootproof re-runs the original reproduction on the fix branch and posts "bug gone" or "still reproduces" evidence on the PR. Never merges | Should |
+| V1-19 | Split the investigation between a lead investigator, evidence agent, reproducer and skeptic, with one agent doing every job where subagents are not available | Must |
+| V1-20 | Name a cause only after it has been challenged and every challenge answered; store both on the case | Must |
 
 ### Week-by-week
 
@@ -295,8 +311,8 @@ A small button inside the app captures the context a customer never types, so mo
 | --- | --- | --- |
 | 1 | ShopLab checkout, mock payments, orders worker, OpenTelemetry to Tempo and Loki, bug flags | Can a failure be seen end to end in traces and logs? |
 | 2 | Scripted journeys, first 5 planted bugs with ground truth, Rootproof MCP server with case, evidence, journey and telemetry tools | Can a browser failure be connected to evidence an engineer can inspect? |
-| 3 | Rootproof skill, complaint intake, hypothesis, adaptive browser fallback, LangGraph case workflow, four outcomes, verification by flag toggles | Does it handle vague reports and stop at the right outcome? |
-| 4 | Reports and dashboard, 10 bugs with development and held-out split, baselines, headless benchmark runs, reviews, recorded walkthrough | Does it beat simpler approaches on report quality and reviewer time? |
+| 3 | Rootproof skill and its four agents, complaint intake, hypothesis, adaptive browser fallback, LangGraph case workflow, four outcomes, verification by flag toggles | Does it handle vague reports and stop at the right outcome? |
+| 4 | Reports and dashboard, 10 bugs with development and held-out split, baselines, headless benchmark runs including one agent against four, reviews, recorded walkthrough | Does it beat simpler approaches on report quality and reviewer time? |
 
 **Walking skeleton by the end of week 2.** One checkout bug, one Playwright journey, one trace-to-log link and one report, from Claude Code. Acceptance: the specific failure shows with the bug on, disappears with it off, and the result is labelled with environment and app version. Then a second complaint with the same visible symptom and a different cause (orders stuck in pending because the orders worker is down, not a payment timeout) must be told apart. That second case shows Rootproof investigates rather than recognises the demo.
 
@@ -538,15 +554,16 @@ For every bug, write complaints at three levels: clear, vague, and misleading (t
 
 ## Data model and APIs
 
-Seven PostgreSQL tables hold cases, evidence and actions for all four versions; files live in an object store (MinIO), and every row carries a tenant ID so external teams can be onboarded later.
+Eight PostgreSQL tables hold cases, evidence and actions for all four versions; files live in an object store (MinIO), and every row carries a tenant ID so external teams can be onboarded later.
 
 | Entity | Key fields | Notes |
 | --- | --- | --- |
 | `case` | id, tenant\_id, door, workflow\_status, findings (reproduction and cause status per environment), title, hypothesis (JSON), created\_at, closed\_at, cost | Door: complaint, release, alert, ticket. Outcome: one of the four labels |
 | `signal` | id, case\_id, source, text, attachments\[\], reporter, received\_at | One case can merge duplicate signals |
-| `event` | id, case\_id, kind, tool, input\_ref, output\_ref, started\_at, duration\_ms, tokens, cost | Every tool and model call; drives the timeline |
+| `event` | id, case\_id, kind, agent\_role, tool, input\_ref, output\_ref, started\_at, duration\_ms, tokens, cost | Every tool and model call; drives the timeline. Agent role: lead, evidence, reproducer, skeptic or single, self-reported |
 | `evidence` | id, case\_id, type, uri, summary, app\_version, environment, fixture, captured\_at, assertion | Recording, screenshot, trace, log excerpt, commit, metric; provenance stored on every row |
 | `hypothesis` | id, case\_id, statement, status, evidence\_ids\[\], alternatives | Status: open, supported, verified, ruled out |
+| `challenge` | id, case\_id, hypothesis\_id, objections, evidence\_ids\[\], answer, answer\_evidence\_ids\[\] | The skeptic's challenge to a cause, and the lead's answer |
 | `action` | id, case\_id, type, payload, payload\_hash, status, idempotency\_key, approved\_by, approved\_at, expires\_at, executed\_at, result | Draft issue, PR comment, Slack post, private note, reply draft, assignment |
 | `review` | id, case\_id, reviewer, verdict, edits, reason, reviewed\_at | Accept, edit, reject; feeds evaluation |
 
@@ -580,7 +597,7 @@ Seven PostgreSQL tables hold cases, evidence and actions for all four versions; 
 
 The Report a problem button posts to `POST /intake/report` (v1), using an intake key that can only create reports.
 
-**Internal tools for agents (MCP).** v1: `traces.query`, `logs.query`, `release.at`, `journey.run`, `browser.explore`, `repo.locate`, `flag.toggle`. v2: `pr.diff`, `regression.list`. v3: `metrics.query`, `deploys.list`, `holmes.investigate`. v4: `shop.order_get`, `shop.refunds_list`, `shop.payment_get`. Every tool enforces its own read scope and destinations.
+**Internal tools for agents (MCP).** v1: `traces.query`, `logs.query`, `release.at`, `journey.run`, `browser.explore`, `repo.locate`, `flag.toggle`; the [v1 design](design/v1.md#mcp-tools) has the current list, including the two challenge tools. v2: `pr.diff`, `regression.list`. v3: `metrics.query`, `deploys.list`, `holmes.investigate`. v4: `shop.order_get`, `shop.refunds_list`, `shop.payment_get`. Every tool enforces its own read scope and destinations.
 
 ## Safety, permissions and approvals
 
@@ -636,6 +653,8 @@ Each version is measured on held-out ShopLab cases against simpler baselines wit
 | Rootproof | Full loop: hypotheses, bounded queries, adaptive browser, verification |
 
 All three get the same tool access and budget, and run headlessly through claude -p or codex exec under your own login, with the model fixed for each run.
+
+**One agent against four (v1).** Rootproof also runs both ways on the same cases, with the same model, tools and budget: one agent doing every job, and the four agents. Accuracy, tokens and time are reported for each. If four is not better than one, the report says so.
 
 ### Measures
 
@@ -710,7 +729,7 @@ One monorepo holds Rootproof, ShopLab and the benchmark; folders for later versi
 ├── widget/                # Report a problem button script
 ├── shoplab/               # demo shop, bug flags, ground-truth records
 ├── bench/                 # cases, splits, baselines, scorers, reports
-├── plugins/               # Claude Code and Codex plugins: manifests, skills, subagent
+├── plugins/               # Claude Code and Codex plugins: manifests, skills, agents
 ├── infra/                 # docker compose, Grafana, Tempo, Loki, Prometheus
 └── config/                # journeys map, permissions, budgets, policy
 ```
@@ -791,7 +810,7 @@ API references, MCP tool lists and plugin manifests are generated from the code 
 
 **Policy risk.** Provider rules on subscription use in third-party tools changed several times in 2026. The bring-your-own-agent design keeps Rootproof clear of them, because it never handles anyone's login. Recheck the rules before the public launch.
 
-**Usage-limit risk.** Benchmarks run through your own Claude Code or Codex plan, so a full run (about 60 cases × 3 configurations × 3 repeats) can hit plan limits. On Claude Pro this matters. Mitigation: a 10-case development subset day to day; the full held-out set only at gates; one matched run per configuration, plus 3 stability repeats of Rootproof on a subset; full runs spread across several sessions; and Codex runs on its own plan so they do not share Claude's limits.
+**Usage-limit risk.** Benchmarks run through your own Claude Code or Codex plan, so a full run (about 60 cases × 3 configurations × 3 repeats, plus Rootproof a second time for one agent against four) can hit plan limits. On Claude Pro this matters. Mitigation: a 10-case development subset day to day; the full held-out set only at gates; one matched run per configuration, plus 3 stability repeats of Rootproof on a subset; full runs spread across several sessions; and Codex runs on its own plan so they do not share Claude's limits.
 
 **Open questions**
 
