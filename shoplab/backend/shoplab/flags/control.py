@@ -10,6 +10,7 @@ import logging
 import time
 import uuid
 from functools import cache
+from typing import Literal
 
 import httpx
 from fastapi import APIRouter, HTTPException
@@ -51,6 +52,12 @@ class Scenario(BaseModel):
 class Reset(BaseModel):
     token: str
     scenario: Scenario = Scenario()
+    payment: Literal["succeed", "decline", "error", "timeout"] = "succeed"
+
+
+class Done(BaseModel):
+    environment: str
+    app_version: str
 
 
 class ResetFailed(RuntimeError):
@@ -134,7 +141,7 @@ def _restore_database() -> None:
 
 
 @router.post("/reset")
-def reset(request: Reset) -> dict[str, str]:
+def reset(request: Reset) -> Done:
     if not _renew(request.token):
         raise HTTPException(409, "this run does not hold the lock")
     if request.scenario.flags or request.scenario.stopped:
@@ -151,6 +158,8 @@ def reset(request: Reset) -> dict[str, str]:
             store().delete(_flags_key())
             _payments().post("/config/reset").raise_for_status()
             _payments().delete("/config/charges").raise_for_status()
+            if "payment" in request.model_fields_set:
+                _payments().put("/config", json={"mode": request.payment}).raise_for_status()
         finally:
             suspension.resume(store())
     except ResetFailed as error:
@@ -158,7 +167,7 @@ def reset(request: Reset) -> dict[str, str]:
     except Exception as error:
         log.exception("reset failed")
         raise HTTPException(503, f"reset failed: {type(error).__name__}") from None
-    return {"status": "reset"}
+    return Done(environment=settings.ENVIRONMENT, app_version=settings.RELEASE_VERSION)
 
 
 def _flags_key() -> str:

@@ -47,3 +47,6 @@ One line each, newest last.
 | 2026-12-29 | The orders worker has its own heartbeat | RQ's stops while a job runs in the worker process, so a dead worker's job looked like a running one for minutes. |
 | 2026-12-29 | Seed accounts have a fixed password salt and creation time | So that two seeded databases are identical. They are public test accounts. |
 | 2026-12-30 | Rootproof's Python code is one package, `rootproof/`, and the dashboard sits outside it in `dashboard/` | Top-level names such as `apps` or `connectors` in the wheel could clash with a user's own code. |
+| 2026-12-30 | Journeys are Python, driving a Playwright server in Docker | The server that runs them is Python, and nothing has to be installed on the host. |
+| 2026-12-30 | A reset also sets the payment outcome | It keeps one server-side way of setting up a run, so the browser never talks to the payment provider's settings. |
+| 2026-12-30 | The journeys keep their own list of accounts and products, checked against the seed by a test | The `rootproof` wheel must not import the demo shop. |
