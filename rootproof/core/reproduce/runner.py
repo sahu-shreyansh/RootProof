@@ -9,17 +9,27 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from rootproof.connectors.browser import Browser, BrowserFailure, SeenRequest
-from rootproof.connectors.test_environment import Environment, EnvironmentFailure
+from rootproof.connectors.test_environment import Environment, EnvironmentFailure, Scenario
+from rootproof.core.reproduce.assertions import Assertion, Verdict
 
 
 class JourneyFailed(RuntimeError):
     """The app did not do what the journey needs. Its message is reported, so no personal data."""
 
 
+class Concluded(Exception):
+    """The assertion has its verdict, so the journey goes no further."""
+
+    def __init__(self, verdict: Verdict) -> None:
+        super().__init__()
+        self.verdict = verdict
+
+
 @dataclass
 class Progress:
     """What a journey has done so far. It is kept even if the journey then breaks."""
 
+    assertion: Assertion | None = None
     current: str = "start"
     order_id: str | None = None
     order_request_id: str | None = None
@@ -28,6 +38,14 @@ class Progress:
     def step(self, name: str) -> None:
         self.current = name
 
+    def asks(self, check: str, of: str | None = None) -> bool:
+        """Whether this is where the run's assertion is checked."""
+        asked = self.assertion
+        return asked is not None and (asked.check, asked.of) == (check, of)
+
+    def conclude(self, verdict: Verdict) -> None:
+        raise Concluded(verdict)
+
 
 @dataclass(frozen=True)
 class Journey:
@@ -35,6 +53,13 @@ class Journey:
     # The values each parameter may take. The first is the default.
     allowed: Mapping[str, Sequence[Any]]
     steps: Callable[[Any, Mapping[str, Any], Progress], None]
+    # The assertions it can check, as (check, of).
+    checks: frozenset[tuple[str, str | None]] = frozenset()
+
+    def takes(self, assertion: Assertion) -> None:
+        if (assertion.check, assertion.of) not in self.checks:
+            of = f" of {assertion.of}" if assertion.of else ""
+            raise ValueError(f"{self.name} can't check {assertion.check}{of}")
 
     def values(self, params: Mapping[str, Any]) -> dict[str, Any]:
         """Every parameter's value for one run. Raises ValueError for anything not listed."""
@@ -50,7 +75,7 @@ class Journey:
 class Result:
     journey: str
     params: dict[str, Any]
-    result: str = "error"  # "pass" or "error"
+    result: str = "error"  # "pass", "fail" or "error"
     reason: str | None = None
     order_id: str | None = None
     requests: list[dict[str, Any]] = field(default_factory=list)
@@ -65,20 +90,35 @@ def run_journey(
     browser: Browser,
     params: Mapping[str, Any] | None = None,
     wait_s: float = 180,
+    assertion: Assertion | None = None,
+    scenario: Scenario = Scenario(),  # noqa: B008
 ) -> Result:
+    """``scenario`` holds the answer, so it is passed to the reset and kept out of the result."""
     values = journey.values(params or {})
+    if assertion:
+        journey.takes(assertion)
     result = Result(journey.name, values)
-    progress = Progress()
+    progress = Progress(assertion)
+    verdict = None
     seen: list[SeenRequest] = []
     try:
         with environment.run(wait_s=wait_s) as turn:
-            done = turn.reset(payment=values.get("payment", "succeed"))
+            done = turn.reset(scenario, payment=values.get("payment", "succeed"))
             result.environment, result.app_version = done.environment, done.app_version
             with browser.session(values["device"]) as session:
                 seen = session.requests
-                journey.steps(session.page, values, progress)
+                try:
+                    journey.steps(session.page, values, progress)
+                except Concluded as concluded:
+                    verdict = concluded.verdict
+                else:
+                    if assertion:
+                        raise JourneyFailed("the assertion was never checked")
             turn.check()  # without the lock to the end, another run may have changed the data
-        result.result = "pass"
+        if verdict and not verdict.passed:
+            result.result, result.reason = "fail", verdict.saw
+        else:
+            result.result = "pass"
     except (EnvironmentFailure, BrowserFailure) as failure:
         result.reason = str(failure)
     except JourneyFailed as failure:

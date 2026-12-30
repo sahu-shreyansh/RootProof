@@ -72,7 +72,8 @@ services:
 
   flags:
     <<: *backend
-    command: uvicorn shoplab.flags.main:app --host 0.0.0.0 --port 8002
+    # No access log: each flag read would print its ID.
+    command: uvicorn shoplab.flags.main:app --host 0.0.0.0 --port 8002 --no-access-log
     environment: *env
     ports: ["127.0.0.1:8002:8002"]
     healthcheck:
