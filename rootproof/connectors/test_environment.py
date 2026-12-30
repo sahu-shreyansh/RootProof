@@ -25,14 +25,24 @@ class RunLockLost(EnvironmentFailure):
     pass
 
 
+@dataclass(frozen=True)
+class ResetDone:
+    """What was reset, for the record of a run."""
+
+    environment: str
+    app_version: str
+
+
 class EnvironmentRun(Protocol):
     """One run's turn with the environment. Nobody else can reset it meanwhile."""
 
-    def reset(self, scenario: Scenario = Scenario()) -> None:
-        """Put the data back to the start, then apply the scenario."""
+    def reset(self, scenario: Scenario = Scenario(), payment: str = "succeed") -> ResetDone:
+        """Put the data back to the start, then apply the scenario and the payment outcome."""
 
     def check(self) -> None:
-        """Raise RunLockLost if the turn has been lost, so the results can't be trusted."""
+        """Raise RunLockLost if the turn has been lost, so the results can't be trusted.
+
+        It asks now, rather than going by the last renewal."""
 
 
 class Environment(Protocol):

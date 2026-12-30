@@ -1,6 +1,7 @@
 """Rootproof's side of the reset: the run lock it keeps, and the `rootproof` command."""
 
 import time
+from contextlib import contextmanager
 
 import pytest
 from conftest import flags_client, payments_http
@@ -10,6 +11,7 @@ from shoplab.flags import control
 from rootproof.apps import cli
 from rootproof.connectors.shoplab_environment import ShopLabEnvironment
 from rootproof.connectors.test_environment import EnvironmentFailure, RunLockBusy, RunLockLost
+from rootproof.core.reproduce.runner import Journey, run_journey
 
 
 @pytest.fixture(autouse=True)
@@ -83,3 +85,29 @@ def test_the_command_respects_a_run_that_holds_the_lock(monkeypatch, capsys):
         assert cli.main(["reset", "--wait", "1"]) == 1
         assert stock() == 499
     assert "another run" in capsys.readouterr().err
+
+
+def test_a_check_asks_for_the_lock_at_once():
+    with ShopLabEnvironment(client=flags_client, renew_every_s=60).run() as run:
+        run.check()
+        control.store().delete(control.LOCK_KEY)
+        with pytest.raises(RunLockLost):
+            run.check()
+
+
+def test_a_journey_that_loses_the_lock_ends_in_error():
+    class Browser:
+        page = None
+        requests = []
+
+        @contextmanager
+        def session(self, device):
+            yield self
+
+    def steps(page, values, progress):
+        control.store().delete(control.LOCK_KEY)
+
+    journey = Journey("example", {"device": ("desktop",)}, steps)
+    environment = ShopLabEnvironment(client=flags_client, renew_every_s=60)
+    result = run_journey(journey, environment, Browser())
+    assert (result.result, result.reason) == ("error", "the run lock was lost")

@@ -25,6 +25,7 @@ make up      # build and start everything
 make smoke   # buy something, force a payment timeout, check the trace and logs
 make e2e     # browser tests
 uv run rootproof reset   # put the shop's data back to the start
+make journeys   # run the five customer journeys in a browser (erases the shop's data)
 ```
 
 | Address | What it is |

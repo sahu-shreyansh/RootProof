@@ -13,6 +13,7 @@ import httpx
 
 from rootproof.connectors.test_environment import (
     EnvironmentFailure,
+    ResetDone,
     RunLockBusy,
     RunLockLost,
     Scenario,
@@ -47,22 +48,30 @@ class _Run:
                     return
 
     def check(self) -> None:
+        if not self.lost.is_set():
+            response = _ask(self.client, "PUT", f"/run-lock/{self.token}", accept=(409,))
+            if response.status_code == 409:
+                self.lost.set()
         if self.lost.is_set():
             raise RunLockLost("the run lock was lost")
 
-    def reset(self, scenario: Scenario = Scenario()) -> None:
+    def reset(self, scenario: Scenario = Scenario(), payment: str = "succeed") -> ResetDone:
         self.check()
         body = {
             "token": self.token,
             "scenario": {"flags": sorted(scenario.flags), "stopped": sorted(scenario.stopped)},
+            "payment": payment,
         }
-        _ask(self.client, "POST", "/reset", json=body)
+        return ResetDone(**_ask(self.client, "POST", "/reset", json=body).json())
 
 
-def _ask(client: httpx.Client, method: str, path: str, **options) -> httpx.Response:
+def _ask(
+    client: httpx.Client, method: str, path: str, accept: tuple[int, ...] = (), **options
+) -> httpx.Response:
     try:
         response = client.request(method, path, **options)
-        response.raise_for_status()
+        if response.status_code not in accept:
+            response.raise_for_status()
     except httpx.HTTPStatusError as error:
         try:
             detail = error.response.json()["detail"]

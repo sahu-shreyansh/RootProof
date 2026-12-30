@@ -1,49 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { fillAddress, newEmail, PASSWORD, putInCart, signUp } from "./helpers";
-
-for (const [size, viewport] of Object.entries({
-  desktop: { width: 1280, height: 800 },
-  mobile: { width: 375, height: 700 },
-})) {
-  test.describe(size, () => {
-    test.use({ viewport });
-
-    test("a new customer signs up, finds a product, buys it and sees it confirmed", async ({
-      page,
-    }) => {
-      test.setTimeout(90_000);
-      await page.goto("/sign-up");
-      await page.getByLabel("Name").fill("Meera Iyer");
-      await page.getByLabel("Email").fill(newEmail());
-      await page.getByLabel(/^Password/).fill(PASSWORD);
-      await page.getByRole("button", { name: "Create account" }).click();
-      await expect(page).toHaveURL("/");
-
-      await page.getByLabel("Search products").fill("mug");
-      await page.getByRole("button", { name: "Search" }).click();
-      await page.getByRole("link", { name: /Stoneware mug/ }).click();
-      await page.getByLabel("Quantity").fill("2");
-      await page.getByRole("button", { name: "Add to cart" }).click();
-      await page.getByRole("link", { name: "View cart" }).click();
-      await page.getByRole("link", { name: "Checkout" }).click();
-      await fillAddress(page);
-      await page.getByRole("button", { name: "Place order" }).click();
-
-      await expect(page).toHaveURL(/\/orders\/o_\w+$/);
-      const id = page.url().split("/").pop()!;
-      await expect(page.getByText("Thank you. Your order is confirmed.")).toBeVisible({
-        timeout: 60_000,
-      });
-      await expect(page.getByRole("link", { name: "Cart (0)" })).toBeVisible();
-
-      await page.getByRole("link", { name: "Orders", exact: true }).click();
-      const row = page.getByRole("main").getByRole("listitem").filter({ hasText: id });
-      await expect(row).toContainText("Confirmed");
-      await expect(row).toContainText("₹898");
-    });
-  });
-}
+import { fillAddress, putInCart, signUp } from "./helpers";
 
 test("a coupon works in any letter case, and a wrong one says so", async ({ page }) => {
   await signUp(page);

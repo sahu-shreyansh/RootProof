@@ -1,20 +1,70 @@
 """The `rootproof` command: what a person does outside the agent."""
 
 import argparse
+import json
 import sys
+from dataclasses import asdict
 
+from rootproof.connectors.playwright_browser import PlaywrightBrowser
 from rootproof.connectors.shoplab_environment import ShopLabEnvironment
 from rootproof.connectors.test_environment import EnvironmentFailure
+from rootproof.core.reproduce.runner import run_journey
+from rootproof.journeys.shoplab import JOURNEYS
+
+PARAMS = ("account", "product", "quantity", "coupon", "payment")
 
 
-def main(argv: list[str] | None = None) -> int:
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="rootproof")
     commands = parser.add_subparsers(dest="command", required=True)
     reset = commands.add_parser("reset", help="put the test environment back to its starting data")
     reset.add_argument("--wait", type=float, default=180, help="seconds to wait for another run")
     commands.add_parser("fingerprint", help="print a digest of each part that a reset puts back")
-    args = parser.parse_args(argv)
+    journey = commands.add_parser("journey", help="run a journey; it resets the environment first")
+    journey.add_argument("name", choices=[*JOURNEYS, "all"])
+    journey.add_argument("--device", choices=["desktop", "mobile", "both"], default="desktop")
+    for name in PARAMS:
+        journey.add_argument(f"--{name}", type=int if name == "quantity" else str)
+    journey.add_argument("--wait", type=float, default=180, help="seconds to wait for another run")
+    journey.add_argument("--json", action="store_true", help="print each run's full result")
+    return parser
 
+
+def _journeys(args: argparse.Namespace) -> int:
+    given = {name: getattr(args, name) for name in PARAMS if getattr(args, name) is not None}
+    devices = ["desktop", "mobile"] if args.device == "both" else [args.device]
+    names = list(JOURNEYS) if args.name == "all" else [args.name]
+    runs = []
+    for name in names:
+        journey = JOURNEYS[name]
+        # With "all", each journey takes the values it has a use for.
+        params = {k: v for k, v in given.items() if args.name != "all" or k in journey.allowed}
+        runs += [(journey, params | {"device": device}) for device in devices]
+    try:
+        for journey, params in runs:
+            journey.values(params)  # refuse before anything is reset
+    except ValueError as refused:
+        print(f"rootproof: {refused}", file=sys.stderr)
+        return 2
+
+    passed = True
+    for journey, params in runs:
+        result = run_journey(
+            journey, ShopLabEnvironment(), PlaywrightBrowser(), params, wait_s=args.wait
+        )
+        passed = passed and result.result == "pass"
+        if args.json:
+            print(json.dumps(asdict(result)))
+        else:
+            reason = f"  {result.reason}" if result.reason else ""
+            print(f"{result.result:5}  {journey.name:13}  {params['device']}{reason}")
+    return 0 if passed else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    if args.command == "journey":
+        return _journeys(args)
     environment = ShopLabEnvironment()
     try:
         if args.command == "reset":
