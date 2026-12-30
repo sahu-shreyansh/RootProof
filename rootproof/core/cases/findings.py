@@ -1,0 +1,49 @@
+"""What a case's test runs and hypotheses add up to. Only the server works this out."""
+
+from typing import Any
+
+from rootproof.connectors.case_store import LockedCase
+
+
+def work_out(
+    evidence: list[dict[str, Any]], hypotheses: list[dict[str, Any]]
+) -> tuple[dict[str, Any], dict[str, str]]:
+    """The findings for each environment, and the status of each hypothesis still in play.
+
+    ``evidence`` and ``hypotheses`` are in the order they were made or last reworded.
+    """
+    runs = [e for e in evidence if e["type"] == "test_run" and e["result"] in ("pass", "fail")]
+    reproducing = {run["id"]: run for run in runs if run["result"] == "fail"}
+
+    findings: dict[str, Any] = {}
+    for run in runs:
+        found = findings.setdefault(
+            run["environment"], {"reproduction": "not_reproduced", "cause": "none"}
+        )
+        if run["result"] == "fail":
+            found["reproduction"] = "reproduced"
+        if run["result"] == "fail" or found["reproduction"] != "reproduced":
+            found["test_id"], found["app_version"] = run["test_id"], run["app_version"]
+
+    statuses = {}
+    for hypothesis in hypotheses:
+        if hypothesis["status"] not in ("open", "supported"):
+            continue
+        behind = [reproducing[i] for i in hypothesis["evidence_ids"] if i in reproducing]
+        supported = bool(hypothesis["alternatives"] and behind)
+        statuses[hypothesis["id"]] = "supported" if supported else "open"
+        if supported:
+            for run in behind:
+                findings[run["environment"]].update(cause="likely", hypothesis_id=hypothesis["id"])
+    return findings, statuses
+
+
+def refresh(case: LockedCase) -> None:
+    """Work the findings out again, after a run or a change to a hypothesis."""
+    hypotheses = case.hypotheses()
+    findings, statuses = work_out(case.facts(), hypotheses)
+    for hypothesis in hypotheses:
+        status = statuses.get(hypothesis["id"], hypothesis["status"])
+        if status != hypothesis["status"]:
+            case.change_hypothesis(hypothesis["id"], {"status": status})
+    case.set_findings(findings)

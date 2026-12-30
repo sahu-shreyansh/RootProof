@@ -6,6 +6,8 @@ A store belongs to one tenant, and masks personal data in everything it writes.
 from contextlib import AbstractContextManager
 from typing import Any, Protocol
 
+from rootproof.connectors.test_environment import Scenario
+
 
 class StoreFailure(RuntimeError):
     """The store can't be reached. Its message is shown, so it holds no address or password."""
@@ -16,6 +18,7 @@ class LockedCase(Protocol):
 
     status: str
     spent: bool  # no tool calls or no minutes left
+    steps_left: int  # of the browser step budget
 
     def owns(self, kind: str, record_id: str) -> bool:
         """Whether the ``evidence``, ``hypothesis`` or ``challenge`` is one of this case's."""
@@ -23,7 +26,24 @@ class LockedCase(Protocol):
     def count(self) -> None:
         """Take one tool call from the budget."""
 
+    def count_step(self) -> None: ...
+
     def move(self, status: str) -> None: ...
+
+    def save_test(self, journey: str, params: dict, assertion: dict) -> str: ...
+
+    def add_run(self, **fields: Any) -> str:
+        """Save a test run's evidence. Its run ID is its own ID."""
+
+    def facts(self) -> list[dict[str, Any]]: ...
+
+    def hypotheses(self) -> list[dict[str, Any]]: ...
+
+    def add_hypothesis(self, fields: dict[str, Any]) -> str: ...
+
+    def change_hypothesis(self, hypothesis_id: str, fields: dict[str, Any]) -> None: ...
+
+    def set_findings(self, findings: dict[str, Any]) -> None: ...
 
 
 class CaseStore(Protocol):
@@ -56,6 +76,13 @@ class CaseStore(Protocol):
     def evidence_list(self, case_id: str, type: str | None = None) -> list[dict[str, Any]]: ...
 
     def evidence(self, case_id: str, evidence_id: str) -> dict[str, Any]: ...
+
+    def scenario(self, case_id: str) -> Scenario:
+        """For a test run, and nothing else: it holds the answer."""
+
+    def set_scenario(self, flags: list[str], stopped: list[str]) -> None: ...
+
+    def add_waited(self, case_id: str, seconds: float) -> None: ...
 
     def record_event(
         self,

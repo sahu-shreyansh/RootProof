@@ -8,11 +8,13 @@ import sys
 import threading
 import time
 from contextlib import contextmanager
+from dataclasses import asdict
 from pathlib import Path
 
 import psycopg
 import pytest
 from mcp import Client, StdioServerParameters
+from test_runner import FakeBrowser, FakeEnvironment
 from test_tables import APP_PASSWORD, TABLES, admin_url, app_url, new_database, set_scenario
 
 from rootproof.apps import cli
@@ -22,12 +24,16 @@ from rootproof.core.cases.gate import Gate
 from rootproof.core.cases.limits import Limits
 from rootproof.core.cases.tools import ROLES, TOOLS
 from rootproof.core.masking import Masker
+from rootproof.core.reproduce.assertions import Verdict
+from rootproof.core.reproduce.runner import Journey
+from rootproof.core.reproduce.testbed import Testbed
 
 ROOT = Path(__file__).parents[3]
 DB = "rootproof_test_mcp"
 MASK = Masker(names=["Asha Rao", "Ben Carter", "Nora O'Brien"], addresses=["12 Lake Road, Pune"])
 PERSONAL = "I am Nora O’Brien (nora@shoplab.test, +91 98765 43210) of 12 Lake Road, Pune. Asha too."
 SECRETS = ["Nora", "O’Brien", "nora@", "98765", "Lake Road", "Asha"]
+ASSERTION = {"check": "order_status", "expect": "payment_failed", "fails_when": "pending"}
 BINDING = ["case_create", "case_open"]
 OTHERS = [name for name in TOOLS if name not in BINDING]
 
@@ -55,8 +61,25 @@ def store(admin):
     return PostgresCaseStore(app_url(DB), "acme", MASK)
 
 
+def testbed() -> Testbed:
+    """A shop that is pretended, where every run passes."""
+
+    def steps(page, values, progress):
+        progress.conclude(Verdict(True, "as it should be"))
+
+    allowed = {"device": ("desktop",), "payment": ("succeed", "timeout")}
+    journey = Journey("checkout", allowed, steps, frozenset({("order_status", None)}))
+    return Testbed({"checkout": journey}, FakeEnvironment(), FakeBrowser())
+
+
 def gate(store, **limits) -> Gate:
-    return Gate(store, MASK, Limits(**limits))
+    return Gate(store, MASK, Limits(**limits), testbed=testbed())
+
+
+def a_hypothesis(store, case_id: str) -> str:
+    store.start_budget(case_id, asdict(Limits()))  # a case nobody has opened has none
+    with store.locked(case_id) as case:
+        return case.add_hypothesis({"statement": "one"})
 
 
 def call(session: Gate, name: str, **arguments) -> dict:
@@ -89,7 +112,18 @@ HYPOTHESIS = {
 }
 
 
-def arguments_for(name: str, case_id: str, evidence_id: str) -> dict:
+def allow(admin, name: str, case_id: str) -> None:
+    """Put the case in a state where the tool can be used."""
+    states = TOOLS[name].states
+    if states and "new" not in states:
+        admin.execute(
+            "UPDATE cases SET workflow_status = 'investigating' WHERE id = %s", (case_id,)
+        )
+
+
+def arguments_for(
+    name: str, case_id: str, evidence_id: str, hypothesis_id: str = "hyp_none"
+) -> dict:
     """Arguments that fit each tool. A new tool has to be given some here."""
     return {
         "case_create": {"text": "It broke"},
@@ -98,6 +132,11 @@ def arguments_for(name: str, case_id: str, evidence_id: str) -> dict:
         "case_set_hypothesis": HYPOTHESIS,
         "evidence_list": {},
         "evidence_get": {"evidence_id": evidence_id},
+        "hypothesis_record": {"statement": "another", "evidence_ids": [evidence_id]},
+        "hypothesis_update": {"hypothesis_id": hypothesis_id, "statement": "reworded"},
+        "hypothesis_withdraw": {"hypothesis_id": hypothesis_id, "reason": "not it"},
+        "journey_list": {},
+        "journey_run": {"journey": "checkout", "params": {}, "assertion": ASSERTION},
     }[name]
 
 
@@ -134,6 +173,7 @@ def everything_stored(admin) -> str:
 
 def server(url: str = app_url(DB), **env: str) -> StdioServerParameters:
     env = {"ROOTPROOF_DATABASE_URL": url, "ROOTPROOF_TENANT": "acme"} | env
+    env["SHOPLAB_CONTROL_URL"] = "http://127.0.0.1:9"  # so that no test run touches a shop
     args = ["-m", "rootproof.apps.cli", "mcp"]
     return StdioServerParameters(command=sys.executable, args=args, env=env, cwd=str(ROOT))
 
@@ -154,9 +194,11 @@ def test_a_real_client_can_call_every_tool(store, admin):
             assert ok, made
             case_id = made["case_id"]
             evidence = store.add_evidence(case_id, "log", summary="one line")
+            hypothesis = a_hypothesis(store, case_id)
             called = {"case_create"}
             for name in OTHERS + ["case_open"]:
-                ok, result = await ask(client, name, **arguments_for(name, case_id, evidence))
+                arguments = arguments_for(name, case_id, evidence, hypothesis)
+                ok, result = await ask(client, name, **arguments)
                 assert ok, (name, result)
                 assert not any(secret in json.dumps(result) for secret in SECRETS), name
                 called.add(name)
@@ -266,9 +308,12 @@ def test_a_stopped_case_cannot_be_bound(store, admin):
 def test_a_tool_is_refused_in_a_state_it_does_not_allow(store, admin, name):
     session = bound(store)
     evidence = store.add_evidence(session.case_id, "log")
+    hypothesis = a_hypothesis(store, session.case_id)
     for state in ("awaiting_answer", "verifying", "reporting", "awaiting_review", "closed"):
+        if state in TOOLS[name].states:
+            continue
         admin.execute("UPDATE cases SET workflow_status = %s", (state,))
-        arguments = arguments_for(name, session.case_id, evidence)
+        arguments = arguments_for(name, session.case_id, evidence, hypothesis)
         assert refused(session, name, **arguments) == "wrong_state", state
     assert column(admin, "SELECT hypothesis FROM cases") == [None]
 
@@ -278,6 +323,7 @@ def test_a_spent_budget_stops_the_tool(store, admin, name):
     session = bound(store, tool_calls=1)
     evidence = store.add_evidence(session.case_id, "log")
     call(session, "case_get")
+    allow(admin, name, session.case_id)
     arguments = arguments_for(name, session.case_id, evidence)
 
     assert refused(session, name, **arguments) == "budget_exhausted"
@@ -291,8 +337,10 @@ def test_the_report_tools_still_work_once_the_budget_is_spent(store, admin, name
     session = bound(store, tool_calls=1)
     evidence = store.add_evidence(session.case_id, "log")
     call(session, "case_get")
+    hypothesis = a_hypothesis(store, session.case_id)
 
-    call(session, name, **arguments_for(name, session.case_id, evidence))
+    allow(admin, name, session.case_id)
+    call(session, name, **arguments_for(name, session.case_id, evidence, hypothesis))
     assert status(admin, session.case_id) == "reporting"
     assert used(admin, session.case_id) == 1
 
@@ -303,9 +351,11 @@ def test_another_cases_record_is_not_found(store, admin, name, tenant):
     theirs = PostgresCaseStore(app_url(DB), tenant, MASK)
     other = theirs.create_case("cli", "another")
     evidence = theirs.add_evidence(other, "log", summary="theirs")
+    hypothesis = a_hypothesis(theirs, other)
     session = bound(store)
 
-    arguments = arguments_for(name, session.case_id, evidence)
+    allow(admin, name, session.case_id)
+    arguments = arguments_for(name, session.case_id, evidence, hypothesis)
     assert refused(session, name, **arguments) == "not_found"
     assert used(admin, session.case_id) == 0
 
@@ -343,7 +393,9 @@ def test_an_unknown_tool_is_invalid(store, admin):
 def test_every_call_says_which_agent(store, admin, name, role):
     session = bound(store)
     evidence = store.add_evidence(session.case_id, "log")
-    arguments = arguments_for(name, session.case_id, evidence)
+    hypothesis = a_hypothesis(store, session.case_id)
+    allow(admin, name, session.case_id)
+    arguments = arguments_for(name, session.case_id, evidence, hypothesis)
     if role is not None:
         arguments = arguments | {"agent_role": role}
 

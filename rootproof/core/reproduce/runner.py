@@ -4,6 +4,7 @@ The journeys themselves, the environment and the browser are passed in, so nothi
 which app is being tested or which tools drive it.
 """
 
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Any
@@ -15,6 +16,10 @@ from rootproof.core.reproduce.assertions import Assertion, Verdict
 
 class JourneyFailed(RuntimeError):
     """The app did not do what the journey needs. Its message is reported, so no personal data."""
+
+
+class Halted(Exception):
+    """The run was ended from outside. Its message is reported."""
 
 
 class Concluded(Exception):
@@ -34,9 +39,13 @@ class Progress:
     order_id: str | None = None
     order_request_id: str | None = None
     readings: dict[str, int] = field(default_factory=dict)  # amounts, in paise
+    halt: Callable[[], None] = lambda: None  # raises Halted if the run has to end
+    report: Callable[[str], None] = lambda step: None
 
     def step(self, name: str) -> None:
+        self.halt()
         self.current = name
+        self.report(name)
 
     def asks(self, check: str, of: str | None = None) -> bool:
         """Whether this is where the run's assertion is checked."""
@@ -82,6 +91,7 @@ class Result:
     readings: dict[str, int] = field(default_factory=dict)
     environment: str | None = None
     app_version: str | None = None
+    waited_s: float = 0  # for another run's turn
 
 
 def run_journey(
@@ -92,34 +102,51 @@ def run_journey(
     wait_s: float = 180,
     assertion: Assertion | None = None,
     scenario: Scenario = Scenario(),  # noqa: B008
+    stopped: Callable[[], bool] = lambda: False,
+    limit_s: float | None = None,
+    report: Callable[[str], None] = lambda step: None,
 ) -> Result:
     """``scenario`` holds the answer, so it is passed to the reset and kept out of the result."""
     values = journey.values(params or {})
     if assertion:
         journey.takes(assertion)
     result = Result(journey.name, values)
-    progress = Progress(assertion)
+    deadline = None
+
+    def halt() -> None:
+        if stopped():
+            raise Halted("the case was stopped")
+        if deadline is not None and time.monotonic() > deadline:
+            raise Halted(f"the run took longer than {limit_s:g} s")
+
+    progress = Progress(assertion, halt=halt, report=report)
     verdict = None
     seen: list[SeenRequest] = []
     try:
+        asked = time.monotonic()
         with environment.run(wait_s=wait_s) as turn:
+            result.waited_s = time.monotonic() - asked
+            deadline = None if limit_s is None else time.monotonic() + limit_s
+            halt()  # before anything is changed
             done = turn.reset(scenario, payment=values.get("payment", "succeed"))
             result.environment, result.app_version = done.environment, done.app_version
             with browser.session(values["device"]) as session:
                 seen = session.requests
                 try:
                     journey.steps(session.page, values, progress)
+                    halt()
                 except Concluded as concluded:
                     verdict = concluded.verdict
                 else:
                     if assertion:
                         raise JourneyFailed("the assertion was never checked")
+            halt()
             turn.check()  # without the lock to the end, another run may have changed the data
         if verdict and not verdict.passed:
             result.result, result.reason = "fail", verdict.saw
         else:
             result.result = "pass"
-    except (EnvironmentFailure, BrowserFailure) as failure:
+    except (EnvironmentFailure, BrowserFailure, Halted) as failure:
         result.reason = str(failure)
     except JourneyFailed as failure:
         result.reason = f"{progress.current}: {failure}"

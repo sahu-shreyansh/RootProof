@@ -123,7 +123,7 @@ def _check_order(page: Page, response, progress: Progress) -> None:
             judge_status(
                 progress.assertion,
                 read=lambda: _order_status(page),
-                pause=lambda seconds: page.wait_for_timeout(seconds * 1000),
+                pause=lambda seconds: (progress.halt(), page.wait_for_timeout(seconds * 1000)),
                 reload=page.reload,
             )
         )

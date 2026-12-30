@@ -3,62 +3,16 @@
 Only the gate runs a handler, and only the gate makes the ``CaseContext`` a handler is given.
 """
 
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Mapping
 from typing import Any
 
 from rootproof.connectors.case_store import CaseStore
+from rootproof.core.cases import hypotheses, runs
+from rootproof.core.cases.base import ROLES, CaseContext, Refused, Tool, filled, text
 
-ROLES = ("lead", "evidence", "reproducer", "skeptic", "single")
+__all__ = ["ROLES", "TOOLS", "CaseContext", "Refused", "Tool"]
+
 EVIDENCE_TYPES = ("trace", "log", "code", "screenshot", "recording", "test_run", "commit")
-
-
-class Refused(Exception):
-    """A call that may not go ahead. ``code`` is one of the design's error codes."""
-
-    def __init__(self, code: str, message: str, case_id: str | None = None) -> None:
-        super().__init__(message)
-        self.code, self.message, self.case_id = code, message, case_id
-
-
-@dataclass(frozen=True)
-class CaseContext:
-    """The one case a call may read and write."""
-
-    store: CaseStore
-    case_id: str
-
-
-# A handler returns what the agent sees, and what the event records as the output.
-Handler = Callable[[CaseContext, Mapping[str, Any]], tuple[dict[str, Any], str | None]]
-
-
-@dataclass(frozen=True)
-class Tool:
-    name: str
-    description: str
-    handler: Handler
-    inputs: Mapping[str, Any] = field(default_factory=dict)  # JSON Schema properties
-    required: tuple[str, ...] = ()
-    states: frozenset[str] | None = None  # None: any state but stopped
-    after_budget: bool = False  # still works once the budget is spent
-    owns: Mapping[str, str] = field(default_factory=dict)  # argument: kind of record it names
-    # For a tool that binds the session: which case, making it if need be.
-    target: Callable[[CaseStore, Mapping[str, Any]], str] | None = None
-
-    @property
-    def schema(self) -> dict[str, Any]:
-        role = {"type": "string", "enum": list(ROLES), "description": "Which agent is calling"}
-        return {
-            "type": "object",
-            "properties": {**self.inputs, "agent_role": role},
-            "required": [*self.required, "agent_role"],
-            "additionalProperties": False,
-        }
-
-
-def _text(description: str, limit: int = 2000) -> dict[str, Any]:
-    return {"type": "string", "maxLength": limit, "description": description}
 
 
 def _case_view(case: CaseContext, args: Mapping[str, Any]) -> tuple[dict, str | None]:
@@ -104,11 +58,11 @@ TOOLS = {
             "Start a case from a complaint, and bind this session to it.",
             _created,
             inputs={
-                "text": _text("The complaint", 20000) | {"pattern": "\\S"},
+                "text": filled("The complaint", 20000),
                 "claimed_ids": {
                     "type": "array",
                     "maxItems": 20,
-                    "items": _text("An ID the complaint mentions", 100),
+                    "items": text("An ID the complaint mentions", 100),
                 },
             },
             required=("text",),
@@ -118,7 +72,7 @@ TOOLS = {
             "case_open",
             "Bind this session to an existing case and read it. Call it again after not_bound.",
             _case_view,
-            inputs={"case_id": _text("The case's ID", 100)},
+            inputs={"case_id": text("The case's ID", 100)},
             required=("case_id",),
             target=lambda store, args: args["case_id"],
         ),
@@ -133,17 +87,17 @@ TOOLS = {
             "Store your structured reading of the complaint. IDs are claims until confirmed.",
             _set_hypothesis,
             inputs={
-                "page": _text("Page the customer was on"),
-                "user_goal": _text("What they were trying to do"),
-                "last_action": _text("The last thing they did"),
-                "visible_error": _text("What they saw"),
-                "device": _text("desktop or mobile, if known"),
+                "page": text("Page the customer was on"),
+                "user_goal": text("What they were trying to do"),
+                "last_action": text("The last thing they did"),
+                "visible_error": text("What they saw"),
+                "device": text("desktop or mobile, if known"),
                 "ids": {
                     "type": "object",
                     "maxProperties": 20,
-                    "additionalProperties": _text("An ID", 100),
+                    "additionalProperties": text("An ID", 100),
                 },
-                "time_window": {"type": "array", "maxItems": 2, "items": _text("A time", 40)},
+                "time_window": {"type": "array", "maxItems": 2, "items": text("A time", 40)},
             },
             required=(
                 "page",
@@ -156,6 +110,7 @@ TOOLS = {
             ),
             states=frozenset({"new", "investigating"}),
         ),
+        *hypotheses.TOOLS,
         Tool(
             "evidence_list",
             "Summaries of this case's evidence.",
@@ -167,10 +122,11 @@ TOOLS = {
             "evidence_get",
             "One piece of this case's evidence, with its content.",
             _evidence_get,
-            inputs={"evidence_id": _text("The evidence's ID", 100)},
+            inputs={"evidence_id": text("The evidence's ID", 100)},
             required=("evidence_id",),
             after_budget=True,
             owns={"evidence_id": "evidence"},
         ),
+        *runs.TOOLS,
     )
 }
