@@ -82,3 +82,9 @@ One line each, newest last.
 | 2026-12-31 | Tempo or Loki not answering is the error `unavailable`. | An empty result would read as nothing happened. |
 | 2026-12-31 | `repo_locate` shows an include list of source folders and no commit messages. | A new file is hidden until listed, and this repository's history names the bugs. |
 | 2026-12-31 | `contains` is matched by the server on masked text, and never put in a query. | Matching the raw text would let an agent test for a name or address. |
+| 2026-12-31 | A verification's runs don't count towards the case's 10 minutes, and take no browser steps. | Three runs could spend the budget, and then the verified cause could not be challenged or named. |
+| 2026-12-31 | "Supporting evidence" for `cause_verify` means a record in the hypothesis's `evidence_ids`. | The design does not say what else would count. |
+| 2026-12-31 | A call to `cause_verify` refused as invalid uses no tool call either; a busy or silent environment is `unavailable` and uses no attempt. | Nothing was tried. |
+| 2026-12-31 | Where nothing switches the suspect, `cause_verify` makes no run and answers `could_not_test`. | Runs could decide nothing. |
+| 2026-12-31 | One verification at a time and a dead server's case are told by PostgreSQL advisory locks. | The database lets them go when the server dies, with no timeout to guess. |
+| 2026-12-31 | A verified finding is kept on its hypothesis, in `verification`. | Findings are worked out again at every change and need something to work from. |

@@ -42,6 +42,19 @@ def work_out(
                     {"reproduction": "not_tried", "app_version": one["app_version"]},
                 )
                 found.update(cause="likely", hypothesis_id=hypothesis["id"])
+
+    # What cause_verify saw stands, whatever happens to the other hypotheses.
+    for hypothesis in hypotheses:
+        if hypothesis["status"] != "verified":
+            continue
+        seen = hypothesis["verification"]
+        found = findings.setdefault(seen["environment"], {"reproduction": "reproduced"})
+        found.update(
+            cause="verified",
+            hypothesis_id=hypothesis["id"],
+            test_id=seen["test_id"],
+            app_version=seen["app_version"],
+        )
     return findings, statuses
 
 

@@ -18,7 +18,12 @@ from rootproof.connectors.case_store import StoreFailure
 from rootproof.connectors.test_environment import Scenario
 from rootproof.core.masking import clean
 
-_OWNED = {"evidence": "evidence", "hypothesis": "hypotheses", "challenge": "challenges"}
+_OWNED = {
+    "evidence": "evidence",
+    "hypothesis": "hypotheses",
+    "challenge": "challenges",
+    "test": "saved_tests",
+}
 _ELAPSED = (
     "extract(epoch FROM clock_timestamp() - (budget ->> 'started_at')::timestamptz)::float"
     " - (budget ->> 'waited_s')::float AS elapsed_s"
@@ -34,7 +39,12 @@ def _spent(budget: dict, elapsed_s: float) -> bool:
 
 # The columns of a hypothesis that may be written. Those in the second set are JSON.
 _WRITTEN = ("statement", "suspect", "evidence_ids", "alternatives", "status", "withdrawn_reason")
-_JSON = ("suspect", "alternatives")
+_WRITTEN += ("verification",)
+_JSON = ("suspect", "alternatives", "verification")
+
+# Locks that last as long as the connection that took them, so a server that dies lets them go.
+_ONE_VERIFICATION = (0x52500001, 0)  # one at a time, whatever the case
+_CASE_VERIFYING = 0x52500002
 
 
 # Telemetry counts if its request is a failed run's of this case, or the reporter's own, confirmed.
@@ -67,6 +77,28 @@ class _Locked:
         self.steps_left = (
             row["budget"]["limits"]["browser_steps"] - row["budget"]["used"]["browser_steps"]
         )
+
+    @property
+    def attempts_left(self) -> int:
+        budget = self._conn.execute(
+            "SELECT budget FROM cases WHERE tenant_id = %s AND id = %s", self._case
+        ).fetchone()["budget"]
+        return budget["limits"]["verify_attempts"] - budget["used"]["verify_attempts"]
+
+    def count_attempt(self) -> None:
+        self._conn.execute(
+            "UPDATE cases SET budget = jsonb_set(budget, '{used,verify_attempts}',"
+            " to_jsonb((budget #>> '{used,verify_attempts}')::int + 1))"
+            " WHERE tenant_id = %s AND id = %s",
+            self._case,
+        )
+
+    def saved_test(self, test_id: str) -> dict[str, Any]:
+        return self._conn.execute(
+            "SELECT id, journey, params, assertion FROM saved_tests"
+            " WHERE tenant_id = %s AND case_id = %s AND id = %s",
+            (*self._case, test_id),
+        ).fetchone()
 
     def owns(self, kind: str, record_id: str) -> bool:
         query = sql.SQL("SELECT 1 FROM {} WHERE tenant_id = %s AND case_id = %s AND id = %s")
@@ -135,7 +167,8 @@ class _Locked:
 
     def hypotheses(self) -> list[dict[str, Any]]:
         return self._conn.execute(
-            "SELECT id, status, statement, suspect, evidence_ids, alternatives, withdrawn_reason"
+            "SELECT id, status, statement, suspect, evidence_ids, alternatives, withdrawn_reason,"
+            " verification"
             " FROM hypotheses WHERE tenant_id = %s AND case_id = %s ORDER BY claim_changed_at, id",
             self._case,
         ).fetchall()
@@ -248,6 +281,51 @@ class PostgresCaseStore:
                 (self.tenant, case_id),
             ).fetchone()
             yield _Locked(self, conn, case_id, row)
+
+    @contextmanager
+    def _session(self) -> Iterator[psycopg.Connection]:
+        """A connection with no transaction open, to hold a lock on."""
+        try:
+            conn = psycopg.connect(
+                self.url, autocommit=True, row_factory=dict_row, connect_timeout=5
+            )
+        except psycopg.Error as error:
+            raise StoreFailure(
+                f"can't reach Rootproof's database: {type(error).__name__}"
+            ) from None
+        try:
+            yield conn
+        finally:
+            conn.close()  # which lets the locks go
+
+    @staticmethod
+    def _take(conn: psycopg.Connection, first: int, second: int | str) -> bool:
+        key = "%s" if isinstance(second, int) else "hashtext(%s)"
+        query = f"SELECT pg_try_advisory_lock(%s, {key}) AS taken"  # noqa: S608
+        return conn.execute(query, (first, second)).fetchone()["taken"]
+
+    @contextmanager
+    def verification(self, case_id: str) -> Iterator[Callable[[], bool] | None]:
+        with self._session() as conn:
+            if not (
+                self._take(conn, *_ONE_VERIFICATION) and self._take(conn, _CASE_VERIFYING, case_id)
+            ):
+                yield None
+                return
+
+            def alive() -> bool:
+                try:
+                    conn.execute("SELECT 1")
+                except psycopg.Error:
+                    return False
+                return True
+
+            yield alive
+
+    @contextmanager
+    def abandoned(self, case_id: str) -> Iterator[bool]:
+        with self._session() as conn:
+            yield self._take(conn, _CASE_VERIFYING, case_id)
 
     def view(self, case_id: str) -> dict[str, Any]:
         case = (self.tenant, case_id)

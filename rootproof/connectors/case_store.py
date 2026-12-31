@@ -3,6 +3,7 @@
 A store belongs to one tenant, and masks personal data in everything it writes.
 """
 
+from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import Any, Protocol
 
@@ -20,8 +21,15 @@ class LockedCase(Protocol):
     spent: bool  # no tool calls or no minutes left
     steps_left: int  # of the browser step budget
 
+    attempts_left: int  # of the verification attempts
+
+    def count_attempt(self) -> None: ...
+
+    def saved_test(self, test_id: str) -> dict[str, Any]:
+        """Its id, journey, params and assertion."""
+
     def owns(self, kind: str, record_id: str) -> bool:
-        """Whether the ``evidence``, ``hypothesis`` or ``challenge`` is one of this case's."""
+        """Whether the ``evidence``, ``hypothesis``, ``challenge`` or ``test`` is this case's."""
 
     def count(self) -> None:
         """Take one tool call from the budget."""
@@ -71,6 +79,13 @@ class CaseStore(Protocol):
         """Start the clock, unless it has already started."""
 
     def locked(self, case_id: str) -> AbstractContextManager[LockedCase]: ...
+
+    def verification(self, case_id: str) -> AbstractContextManager[Callable[[], bool] | None]:
+        """Hold the one verification that may run. None if one is running already. The value
+        says whether the hold is still there, and it goes if the server dies."""
+
+    def abandoned(self, case_id: str) -> AbstractContextManager[bool]:
+        """Whether nobody is verifying this case, holding it so that nobody starts to."""
 
     def view(self, case_id: str) -> dict[str, Any]: ...
 

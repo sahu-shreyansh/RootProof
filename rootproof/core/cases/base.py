@@ -4,7 +4,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from rootproof.connectors.case_store import CaseStore
+from rootproof.connectors.case_store import CaseStore, LockedCase
 from rootproof.connectors.code import Code
 from rootproof.core.reproduce.testbed import Testbed
 
@@ -54,6 +54,8 @@ class Tool:
     target: Callable[[CaseStore, Mapping[str, Any]], str] | None = None
     # What the schema can't say. Returns why not, before anything is counted.
     validate: Callable[[Testbed | None, Mapping[str, Any]], str | None] | None = None
+    # What only the case can say. Why the call may not go ahead, before anything is counted.
+    precheck: Callable[[LockedCase, Mapping[str, Any]], "Refused | None"] | None = None
 
     @property
     def schema(self) -> dict[str, Any]:

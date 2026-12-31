@@ -130,7 +130,11 @@ def allow(admin, name: str, case_id: str) -> None:
 
 
 def arguments_for(
-    name: str, case_id: str, evidence_id: str, hypothesis_id: str = "hyp_none"
+    name: str,
+    case_id: str,
+    evidence_id: str,
+    hypothesis_id: str = "hyp_none",
+    test_id: str = "test_none",
 ) -> dict:
     """Arguments that fit each tool. A new tool has to be given some here."""
     return {
@@ -153,7 +157,28 @@ def arguments_for(
         "logs_query": {"request_id": request_id(0)},
         "release_at": {"time": "2026-12-31T10:00:00+00:00"},
         "repo_locate": {"word": "order"},
+        "cause_verify": {"hypothesis_id": hypothesis_id, "test_id": test_id},
     }[name]
+
+
+def a_test(store, case_id: str) -> str:
+    with store.locked(case_id) as case:
+        return case.save_test("checkout", {"payment": "timeout", "device": "desktop"}, ASSERTION)
+
+
+def something_to_verify(store, case_id: str, hypothesis_id: str) -> str:
+    """A test that failed, and a hypothesis that names a function and rests on the failure."""
+    test_id = a_test(store, case_id)
+    run = store.add_evidence(
+        case_id,
+        "test_run",
+        content={"result": "fail", "test_id": test_id},
+        environment="staging",
+    )
+    suspect = {"file": "shop/orders.py", "function": "place"}
+    with store.locked(case_id) as case:
+        case.change_hypothesis(hypothesis_id, {"suspect": suspect, "evidence_ids": [run]})
+    return test_id
 
 
 def a_request(store, case_id: str) -> None:
@@ -241,11 +266,17 @@ def test_a_real_client_can_call_every_tool(store, admin, backends):
             evidence = store.add_evidence(case_id, "log", summary="one line")
             hypothesis = a_hypothesis(store, case_id)
             a_request(store, case_id)
+            suspected = a_hypothesis(store, case_id)  # the other one is withdrawn on the way
+            test_id = something_to_verify(store, case_id, suspected)
             called = {"case_create"}
             for name in OTHERS + ["case_open"]:
-                arguments = arguments_for(name, case_id, evidence, hypothesis)
+                used = suspected if name == "cause_verify" else hypothesis
+                arguments = arguments_for(name, case_id, evidence, used, test_id)
                 ok, result = await ask(client, name, **arguments)
-                assert ok, (name, result)
+                if name == "cause_verify":  # no shop is there to run the test in
+                    assert result["code"] == "unavailable", result
+                else:
+                    assert ok, (name, result)
                 assert not any(secret in json.dumps(result) for secret in SECRETS), name
                 called.add(name)
             return called
@@ -441,7 +472,8 @@ def test_every_call_says_which_agent(store, admin, name, role):
     evidence = store.add_evidence(session.case_id, "log")
     hypothesis = a_hypothesis(store, session.case_id)
     allow(admin, name, session.case_id)
-    arguments = arguments_for(name, session.case_id, evidence, hypothesis)
+    test_id = a_test(store, session.case_id)
+    arguments = arguments_for(name, session.case_id, evidence, hypothesis, test_id)
     if role is not None:
         arguments = arguments | {"agent_role": role}
 

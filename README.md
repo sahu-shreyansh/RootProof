@@ -30,10 +30,12 @@ Early development. **Rootproof can't investigate a complaint yet.**
 - Reading what happened: an agent follows a request, order or trace ID to its traces and logs,
   asks which release was running, and finds the code. It sees only its own test runs and the
   reporter's requests, with personal data masked.
+- Verifying a cause: the server runs a test that failed with the suspected cause on, off and on
+  again, and only fail, pass, fail verifies it. The agent never sees or sets a switch.
 
 **Being built next**
 
-- The MCP tools that verify a cause and finish a case.
+- The MCP tools that challenge a cause and finish a case.
 
 **Planned, not built**
 
@@ -116,12 +118,15 @@ The tools are:
 | --- | --- |
 | The case | `case_create`, `case_open`, `case_get`, `case_set_hypothesis` |
 | Reproducing | `journey_list`, `journey_run` |
-| Possible causes | `hypothesis_record`, `hypothesis_update`, `hypothesis_withdraw` |
+| Possible causes | `hypothesis_record`, `hypothesis_update`, `hypothesis_withdraw`, `cause_verify` |
 | Telemetry and code | `traces_query`, `logs_query`, `release_at`, `repo_locate` |
 | Evidence | `evidence_list`, `evidence_get` |
 
-`journey_run` resets the shop, so anything done in it by hand is lost, and it can take over a
-minute. To make a case for a complaint yourself, run this in your own terminal:
+`journey_run` and `cause_verify` reset the shop, so anything done in it by hand is lost.
+`journey_run` can take over a minute, and `cause_verify`, which makes up to three runs, a few
+minutes. A case has three verifications. It finds what can be switched in `shoplab/bugs/`, under
+`ROOTPROOF_REPO` if that is set; so far only the planted bugs have a switch, not stopped
+services. To make a case for a complaint yourself, run this in your own terminal:
 
 ```sh
 export ROOTPROOF_DATABASE_URL=postgresql://rootproof_app:rootproof-app-local@localhost:5433/rootproof

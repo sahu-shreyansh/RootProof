@@ -15,6 +15,7 @@ from jsonschema import Draft202012Validator
 
 from rootproof.connectors.case_store import CaseStore, LockedCase
 from rootproof.connectors.code import Code
+from rootproof.core.cases import verify
 from rootproof.core.cases.limits import Limits
 from rootproof.core.cases.observe import Observability
 from rootproof.core.cases.tools import ROLES, TOOLS, CaseContext, Refused, Tool
@@ -155,6 +156,8 @@ class Gate:
             return refused
         if tool.validate and (why := tool.validate(self.testbed, self.mask(arguments))):
             return Refused("invalid", why)
+        if tool.precheck and (refused := tool.precheck(case, self.mask(arguments))):
+            return refused
         return None
 
     def _bind(self, tool: Tool, arguments: dict, given: dict) -> tuple[dict, str | None]:
@@ -173,6 +176,8 @@ class Gate:
                 raise Refused("stopped", "the case is stopped", case_id=case_id)
             self.store.start_budget(case_id, asdict(self.limits))
             self.case_id = case_id
+        if status == "verifying":
+            verify.recover(CaseContext(self.store, case_id, self.testbed))
         return tool.handler(CaseContext(self.store, case_id), self.mask(arguments))
 
 
