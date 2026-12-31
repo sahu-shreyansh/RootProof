@@ -13,7 +13,6 @@ def work_out(
     ``evidence`` and ``hypotheses`` are in the order they were made or last reworded.
     """
     runs = [e for e in evidence if e["type"] == "test_run" and e["result"] in ("pass", "fail")]
-    reproducing = {run["id"]: run for run in runs if run["result"] == "fail"}
 
     findings: dict[str, Any] = {}
     for run in runs:
@@ -25,16 +24,24 @@ def work_out(
         if run["result"] == "fail" or found["reproduction"] != "reproduced":
             found["test_id"], found["app_version"] = run["test_id"], run["app_version"]
 
+    # What can make a cause likely: a failed run, its telemetry, or the reporter's own request.
+    qualifying = {run["id"]: run for run in runs if run["result"] == "fail"}
+    qualifying |= {e["id"]: e for e in evidence if e.get("qualifies")}
+
     statuses = {}
     for hypothesis in hypotheses:
         if hypothesis["status"] not in ("open", "supported"):
             continue
-        behind = [reproducing[i] for i in hypothesis["evidence_ids"] if i in reproducing]
+        behind = [qualifying[i] for i in hypothesis["evidence_ids"] if i in qualifying]
         supported = bool(hypothesis["alternatives"] and behind)
         statuses[hypothesis["id"]] = "supported" if supported else "open"
         if supported:
-            for run in behind:
-                findings[run["environment"]].update(cause="likely", hypothesis_id=hypothesis["id"])
+            for one in behind:
+                found = findings.setdefault(
+                    one["environment"],
+                    {"reproduction": "not_tried", "app_version": one["app_version"]},
+                )
+                found.update(cause="likely", hypothesis_id=hypothesis["id"])
     return findings, statuses
 
 

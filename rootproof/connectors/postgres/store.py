@@ -37,6 +37,28 @@ _WRITTEN = ("statement", "suspect", "evidence_ids", "alternatives", "status", "w
 _JSON = ("suspect", "alternatives")
 
 
+# Telemetry counts if its request is a failed run's of this case, or the reporter's own, confirmed.
+# A request that any test run made is never the reporter's.
+_FACTS = """
+SELECT e.id, e.type, e.environment, e.app_version, e.content ->> 'result' AS result,
+    e.content ->> 'test_id' AS test_id,
+    e.type IN ('trace', 'log') AND CASE
+        WHEN EXISTS (SELECT 1 FROM request_traces r WHERE r.tenant_id = e.tenant_id
+                     AND r.request_id = e.request_id AND r.run_id IS NOT NULL)
+        THEN EXISTS (SELECT 1 FROM request_traces r JOIN evidence run
+                         ON run.tenant_id = r.tenant_id AND run.case_id = r.case_id
+                         AND run.id = r.run_id
+                     WHERE r.tenant_id = e.tenant_id AND r.case_id = e.case_id
+                     AND r.request_id = e.request_id AND run.content ->> 'result' = 'fail')
+        ELSE EXISTS (SELECT 1 FROM request_traces r JOIN cases c
+                         ON c.tenant_id = r.tenant_id AND c.id = r.case_id
+                     WHERE r.tenant_id = e.tenant_id AND r.case_id = e.case_id
+                     AND r.request_id = e.request_id AND r.user_id = c.reporter_user_id)
+    END AS qualifies
+FROM evidence e WHERE e.tenant_id = %s AND e.case_id = %s ORDER BY e.captured_at, e.id
+"""
+
+
 class _Locked:
     def __init__(self, store: "PostgresCaseStore", conn, case_id: str, row: dict) -> None:
         self._store, self._conn, self._case = store, conn, (store.tenant, case_id)
@@ -94,14 +116,22 @@ class _Locked:
             self._conn, self._case[1], "test_run", id=run_id, run_id=run_id, **fields
         )
 
+    def add_requests(self, requests: list[dict[str, Any]]) -> None:
+        self._store.insert_requests(self._conn, self._case[1], requests)
+
+    def fill_trace(self, request_id: str, trace_id: str) -> None:
+        self._conn.execute(
+            "UPDATE request_traces SET trace_id = %s"
+            " WHERE tenant_id = %s AND case_id = %s AND request_id = %s AND trace_id IS NULL",
+            (trace_id, *self._case, request_id),
+        )
+
+    def add_evidence(self, type: str, **fields: Any) -> str:
+        return self._store.insert_evidence(self._conn, self._case[1], type, **fields)
+
     def facts(self) -> list[dict[str, Any]]:
         """What of each piece of evidence the findings are worked out from."""
-        return self._conn.execute(
-            "SELECT id, type, environment, app_version, content ->> 'result' AS result,"
-            " content ->> 'test_id' AS test_id FROM evidence"
-            " WHERE tenant_id = %s AND case_id = %s ORDER BY captured_at, id",
-            self._case,
-        ).fetchall()
+        return self._conn.execute(_FACTS, self._case).fetchall()
 
     def hypotheses(self) -> list[dict[str, Any]]:
         return self._conn.execute(
@@ -352,6 +382,51 @@ class PostgresCaseStore:
                 "INSERT INTO environment_scenarios (tenant_id, scenario) VALUES (%s, %s)"
                 " ON CONFLICT (tenant_id) DO UPDATE SET scenario = %s",
                 (self.tenant, scenario, scenario),
+            )
+
+    def reporter(self, case_id: str) -> str | None:
+        with self._connect() as conn:
+            return conn.execute(
+                "SELECT reporter_user_id FROM cases WHERE tenant_id = %s AND id = %s",
+                (self.tenant, case_id),
+            ).fetchone()["reporter_user_id"]
+
+    def requests(self, case_id: str) -> list[dict[str, Any]]:
+        """The requests saved for this case, in the order they were saved."""
+        with self._connect() as conn:
+            return conn.execute(
+                "SELECT r.request_id, r.environment, r.trace_id, r.user_id, r.order_id,"
+                " r.run_id, e.fixture FROM request_traces r LEFT JOIN evidence e"
+                " ON e.tenant_id = r.tenant_id AND e.case_id = r.case_id AND e.id = r.run_id"
+                " WHERE r.tenant_id = %s AND r.case_id = %s"
+                " AND r.run_id IS DISTINCT FROM 'discarded' ORDER BY r.confirmed_at, r.id",
+                (self.tenant, case_id),
+            ).fetchall()
+
+    def from_test_runs(self, request_ids: list[str]) -> set[str]:
+        """Those of these requests that a test run of any case made."""
+        with self._connect() as conn:
+            found = conn.execute(
+                "SELECT request_id FROM request_traces WHERE tenant_id = %s"
+                " AND request_id = ANY(%s) AND run_id IS NOT NULL",
+                (self.tenant, request_ids),
+            ).fetchall()
+        return {row["request_id"] for row in found}
+
+    def add_requests(self, case_id: str, requests: list[dict[str, Any]]) -> None:
+        with self._connect() as conn:
+            self.insert_requests(conn, case_id, requests)
+
+    def insert_requests(
+        self, conn: psycopg.Connection, case_id: str, requests: list[dict[str, Any]]
+    ) -> None:
+        columns = ("request_id", "trace_id", "user_id", "order_id", "environment", "run_id")
+        for request in requests:
+            conn.execute(
+                "INSERT INTO request_traces (tenant_id, case_id, request_id, trace_id, user_id,"
+                " order_id, environment, run_id) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"
+                " ON CONFLICT (tenant_id, case_id, request_id) DO NOTHING",
+                (self.tenant, case_id, *(request.get(name) for name in columns)),
             )
 
     def add_waited(self, case_id: str, seconds: float) -> None:

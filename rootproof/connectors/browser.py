@@ -9,6 +9,11 @@ class BrowserFailure(RuntimeError):
     """The browser could not be used. A run that meets this is an error."""
 
 
+# In the user agent of every browser Rootproof drives. What such a browser did is never a
+# customer's doing.
+TEST_RUN_MARKER = "Rootproof-TestRun"
+
+
 @dataclass(frozen=True)
 class SeenRequest:
     """A request the app answered with an ID, which finds it in the telemetry."""

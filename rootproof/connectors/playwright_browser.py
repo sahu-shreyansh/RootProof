@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import Error, Page, sync_playwright
 
-from rootproof.connectors.browser import BrowserFailure, SeenRequest
+from rootproof.connectors.browser import TEST_RUN_MARKER, BrowserFailure, SeenRequest
 
 APP_URL = os.environ.get("SHOPLAB_URL") or "http://localhost:3000"
 SERVER = os.environ.get("PLAYWRIGHT_SERVER") or "ws://127.0.0.1:3005/"
@@ -42,7 +42,11 @@ class PlaywrightBrowser:
             except Error:
                 raise BrowserFailure("can't reach the browser server") from None
             try:
-                context = browser.new_context(base_url=self.app_url, viewport=VIEWPORTS[device])
+                context = browser.new_context(
+                    base_url=self.app_url,
+                    viewport=VIEWPORTS[device],
+                    user_agent=_user_agent(browser.version),
+                )
                 context.set_default_timeout(30_000)
                 session = _Session(context.new_page())
                 unfinished = _watch(session)
@@ -52,6 +56,14 @@ class PlaywrightBrowser:
                     _settle(session.page, unfinished)
             finally:
                 browser.close()
+
+
+def _user_agent(version: str) -> str:
+    """An ordinary browser's, with the mark that tells a test run from a customer."""
+    return (
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+        f"Chrome/{version} Safari/537.36 {TEST_RUN_MARKER}"
+    )
 
 
 def _watch(session: _Session) -> set:

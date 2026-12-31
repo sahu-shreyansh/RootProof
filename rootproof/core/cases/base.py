@@ -2,10 +2,14 @@
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from rootproof.connectors.case_store import CaseStore
+from rootproof.connectors.code import Code
 from rootproof.core.reproduce.testbed import Testbed
+
+if TYPE_CHECKING:
+    from rootproof.core.cases.observe import Observability
 
 ROLES = ("lead", "evidence", "reproducer", "skeptic", "single")
 
@@ -26,6 +30,9 @@ class CaseContext:
     case_id: str
     testbed: Testbed | None = None
     report: Callable[[str], None] = lambda step: None  # says how far a long call has got
+    mask: Callable[[Any], Any] = lambda value: value
+    observe: "Observability | None" = None
+    code: Code | None = None
 
 
 # A handler returns what the agent sees, and what the event records as the output.

@@ -76,3 +76,9 @@ One line each, newest last.
 | 2026-12-30 | A stopped case's run ends at the next journey step or wait, and keeps no evidence. | The kill switch stops work, and a half-run proves nothing. |
 | 2026-12-30 | The browser server is part of the stack, on a network of its own. | `journey_run` needs it at any time, and it must not reach the flag service by name. |
 | 2026-12-31 | The journey says which status an order should reach, from the payment outcome, and `within_s` is 30 to 120. | An agent could otherwise make a healthy shop look broken. |
+| 2026-12-31 | A request any test run made is never the reporter's. A run's requests are saved with its ID, or as `discarded`. | Test runs sign in as the accounts that complain, so a passing run could support a cause. |
+| 2026-12-31 | A request is confirmed by looking up its ID. One only found in a time window is evidence that does not qualify. | The design says qualifying evidence comes from a confirmed request. |
+| 2026-12-31 | Another customer's ID and a missing one get the same `not_found`, after the same 10 s wait. | The answer and its timing must confirm nothing. |
+| 2026-12-31 | Tempo or Loki not answering is the error `unavailable`. | An empty result would read as nothing happened. |
+| 2026-12-31 | `repo_locate` shows an include list of source folders and no commit messages. | A new file is hidden until listed, and this repository's history names the bugs. |
+| 2026-12-31 | `contains` is matched by the server on masked text, and never put in a query. | Matching the raw text would let an agent test for a name or address. |
