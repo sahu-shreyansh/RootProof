@@ -510,6 +510,8 @@ def test_a_limited_column_takes_the_designs_values_and_no_other(app, table, colu
             insert(app, "cases", **{"tenant_id": "acme", "door": "complaint"} | {column: value})
         elif table == "challenges":
             challenge(app, mine, hypothesis, **{column: value})
+        elif table == "request_traces":  # one row for each request of a case
+            row(app, table, mine, request_id=f"req_{value}", **{column: value})
         else:
             row(app, table, mine, **{column: value})
 
@@ -760,3 +762,22 @@ def test_a_case_is_not_a_duplicate_of_itself(app):
 
     with pytest.raises(errors.CheckViolation):
         app.execute("UPDATE cases SET duplicate_of = id WHERE id = %s", (mine,))
+
+
+def test_a_request_is_saved_once_for_a_case(app):
+    mine = case(app)
+    row(app, "request_traces", mine)
+    row(app, "request_traces", case(app))  # another case may see the same request
+
+    with pytest.raises(errors.UniqueViolation):
+        row(app, "request_traces", mine)
+
+
+def test_a_requests_run_is_not_blank_and_not_changed(app):
+    mine = case(app)
+    made = row(app, "request_traces", mine, run_id="ev_1")
+
+    with pytest.raises(errors.CheckViolation):
+        row(app, "request_traces", mine, request_id="req_2", run_id=" ")
+    with pytest.raises(errors.InsufficientPrivilege):
+        app.execute("UPDATE request_traces SET run_id = NULL WHERE id = %s", (made,))

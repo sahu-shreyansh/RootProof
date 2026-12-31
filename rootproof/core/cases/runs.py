@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from typing import Any
 
-from rootproof.core.cases.base import CaseContext, Tool, check_not_stopped, text
+from rootproof.core.cases.base import CaseContext, Refused, Tool, check_not_stopped, text
 from rootproof.core.cases.findings import refresh
 from rootproof.core.reproduce.assertions import AMOUNT_FAILURES, SETTINGS, STATUSES, Assertion
 from rootproof.core.reproduce.runner import Journey, run_journey
@@ -74,6 +74,27 @@ def _run(case: CaseContext, args: Mapping[str, Any]) -> tuple[dict, str | None]:
         report=case.report,
     )
     store.add_waited(case.case_id, result.waited_s)
+    # Its requests are kept as a test run's even when nothing else is, or they would later pass
+    # for the reporter's own.
+    requests = [
+        {
+            "request_id": r["request_id"],
+            "user_id": result.params.get("account"),
+            "order_id": result.order_id if r["submitted_order"] else None,
+            "environment": result.environment,
+        }
+        for r in result.requests
+        if r["request_id"]
+    ]
+    try:
+        return _record(case, args, result, requests)
+    except Refused:
+        store.add_requests(case.case_id, [r | {"run_id": "discarded"} for r in requests])
+        raise
+
+
+def _record(case: CaseContext, args: Mapping[str, Any], result, requests) -> tuple[dict, str]:
+    journey, store = case.testbed.journeys[args["journey"]], case.store
     with store.locked(case.case_id) as locked:
         check_not_stopped(locked.status)
         if result.environment is None:  # nothing was run, so there is nothing to keep
@@ -98,6 +119,7 @@ def _run(case: CaseContext, args: Mapping[str, Any]) -> tuple[dict, str | None]:
             assertion=args["assertion"],
             request_id=submitted[0]["request_id"] if submitted else None,
         )
+        locked.add_requests([r | {"run_id": run_id} for r in requests])
         refresh(locked)
     return {
         "test_id": test_id,

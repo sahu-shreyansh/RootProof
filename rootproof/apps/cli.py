@@ -6,15 +6,19 @@ import os
 import re
 import sys
 from dataclasses import asdict
+from pathlib import Path
 
 from rootproof.connectors import postgres
 from rootproof.connectors.case_store import StoreFailure
+from rootproof.connectors.git_code import ShopLabCode
 from rootproof.connectors.playwright_browser import PlaywrightBrowser
 from rootproof.connectors.postgres.store import PostgresCaseStore
 from rootproof.connectors.shoplab_environment import ShopLabEnvironment
+from rootproof.connectors.tempo_loki import TempoLoki
 from rootproof.connectors.test_environment import EnvironmentFailure
 from rootproof.core.cases.gate import Gate
 from rootproof.core.cases.limits import Limits
+from rootproof.core.cases.observe import Observability
 from rootproof.core.masking import Masker
 from rootproof.core.reproduce.assertions import Assertion
 from rootproof.core.reproduce.runner import run_journey
@@ -139,7 +143,14 @@ def _cases(args: argparse.Namespace) -> int:
             from rootproof.tools.server import serve  # the MCP library is only needed here
 
             testbed = Testbed(JOURNEYS, ShopLabEnvironment(), PlaywrightBrowser())
-            serve(Gate(store, mask, Limits.from_env(os.environ), testbed=testbed))
+            observe = Observability(
+                TempoLoki(), wait_s=float(os.environ.get("ROOTPROOF_TRACE_WAIT_S") or 10)
+            )
+            here = Path(__file__).parents[2]
+            code = ShopLabCode(Path(os.environ.get("ROOTPROOF_REPO") or here))
+            limits = Limits.from_env(os.environ)
+            gate = Gate(store, mask, limits, testbed=testbed, observe=observe, code=code)
+            serve(gate)
         elif args.command == "scenario":
             flags = getattr(args, "flag", None) or []
             if not all(re.fullmatch(r"B\d{3}", flag) for flag in flags):

@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from rootproof.connectors.case_store import CaseStore
-from rootproof.core.cases import hypotheses, runs
+from rootproof.core.cases import hypotheses, locate, observe, runs
 from rootproof.core.cases.base import ROLES, CaseContext, Refused, Tool, filled, text
 
 __all__ = ["ROLES", "TOOLS", "CaseContext", "Refused", "Tool"]
@@ -128,5 +128,7 @@ TOOLS = {
             owns={"evidence_id": "evidence"},
         ),
         *runs.TOOLS,
+        *observe.TOOLS,
+        *locate.TOOLS,
     )
 }

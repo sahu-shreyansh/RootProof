@@ -27,10 +27,13 @@ Early development. **Rootproof can't investigate a complaint yet.**
 - Reproducing a failure through those tools: an agent runs a journey against an assertion, the
   server keeps the run as evidence and works out whether the failure was reproduced, and the
   agent records possible causes. It never sees which bug was switched on.
+- Reading what happened: an agent follows a request, order or trace ID to its traces and logs,
+  asks which release was running, and finds the code. It sees only its own test runs and the
+  reporter's requests, with personal data masked.
 
 **Being built next**
 
-- The MCP tools that read the telemetry, verify a cause and finish a case.
+- The MCP tools that verify a cause and finish a case.
 
 **Planned, not built**
 
@@ -114,6 +117,7 @@ The tools are:
 | The case | `case_create`, `case_open`, `case_get`, `case_set_hypothesis` |
 | Reproducing | `journey_list`, `journey_run` |
 | Possible causes | `hypothesis_record`, `hypothesis_update`, `hypothesis_withdraw` |
+| Telemetry and code | `traces_query`, `logs_query`, `release_at`, `repo_locate` |
 | Evidence | `evidence_list`, `evidence_get` |
 
 `journey_run` resets the shop, so anything done in it by hand is lost, and it can take over a
@@ -124,6 +128,12 @@ export ROOTPROOF_DATABASE_URL=postgresql://rootproof_app:rootproof-app-local@loc
 uv run rootproof scenario set --flag B001   # the planted bug that test runs will have
 uv run rootproof case new --reporter u_asha --text "My order stays pending after I pay"
 ```
+
+A new trace takes about half a minute to become searchable in Tempo. The two query tools wait
+`ROOTPROOF_TRACE_WAIT_S` seconds (10 by default) and then say it is not there yet. They read Tempo
+and Loki at `TEMPO_URL` and `LOKI_URL` (the local stack by default). `repo_locate` reads this
+repository (`ROOTPROOF_REPO` points elsewhere) and **shows both sides of each flag branch**, so
+its results are for development only.
 
 It prints the case ID, which you give the agent to open. A case keeps the scenario that was set
 when it was made. `rootproof scenario clear` switches everything off for the cases made after. The URL is the local default; see

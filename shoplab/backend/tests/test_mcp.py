@@ -9,10 +9,12 @@ import threading
 import time
 from contextlib import contextmanager
 from dataclasses import asdict
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import psycopg
 import pytest
+from fakes import FakeCode, FakeTelemetry, request_id
 from mcp import Client, StdioServerParameters
 from test_runner import FakeBrowser, FakeEnvironment
 from test_tables import APP_PASSWORD, TABLES, admin_url, app_url, new_database, set_scenario
@@ -22,6 +24,7 @@ from rootproof.connectors import postgres
 from rootproof.connectors.postgres.store import PostgresCaseStore
 from rootproof.core.cases.gate import Gate
 from rootproof.core.cases.limits import Limits
+from rootproof.core.cases.observe import Observability
 from rootproof.core.cases.tools import ROLES, TOOLS
 from rootproof.core.masking import Masker
 from rootproof.core.reproduce.assertions import Verdict
@@ -75,7 +78,10 @@ def pretend_shop() -> Bed:
 
 
 def gate(store, **limits) -> Gate:
-    return Gate(store, MASK, Limits(**limits), testbed=pretend_shop())
+    observe = Observability(FakeTelemetry(), wait_s=0)
+    return Gate(
+        store, MASK, Limits(**limits), testbed=pretend_shop(), observe=observe, code=FakeCode()
+    )
 
 
 def a_hypothesis(store, case_id: str) -> str:
@@ -143,7 +149,40 @@ def arguments_for(
             "params": {"payment": "timeout"},
             "assertion": ASSERTION,
         },
+        "traces_query": {"request_id": request_id(0)},
+        "logs_query": {"request_id": request_id(0)},
+        "release_at": {"time": "2026-12-31T10:00:00+00:00"},
+        "repo_locate": {"word": "order"},
     }[name]
+
+
+def a_request(store, case_id: str) -> None:
+    """One request of a test run, so that there is something of the case's to look up."""
+    run = store.add_evidence(case_id, "test_run", content={"result": "error"})
+    row = {"request_id": request_id(0), "environment": "staging", "run_id": run}
+    store.add_requests(case_id, [row])
+
+
+@pytest.fixture
+def backends():
+    """Tempo and Loki that answer, and have nothing."""
+
+    class Empty(BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = b'{"traces": [], "data": {"result": []}, "tagValues": [], "trace": {}}'
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Empty)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_port}"
+    yield {"TEMPO_URL": url, "LOKI_URL": url, "ROOTPROOF_TRACE_WAIT_S": "0"}
+    server.shutdown()
 
 
 def column(admin, query: str, *args) -> list:
@@ -189,9 +228,9 @@ async def ask(client: Client, name: str, **arguments) -> tuple[bool, dict]:
     return not result.is_error, json.loads(result.content[0].text)
 
 
-def test_a_real_client_can_call_every_tool(store, admin):
+def test_a_real_client_can_call_every_tool(store, admin, backends):
     async def session() -> set[str]:
-        async with Client(server()) as client:
+        async with Client(server(**backends)) as client:
             listed = (await client.list_tools()).tools
             assert [tool.name for tool in listed] == list(TOOLS)
             assert all("agent_role" in tool.input_schema["required"] for tool in listed)
@@ -201,6 +240,7 @@ def test_a_real_client_can_call_every_tool(store, admin):
             case_id = made["case_id"]
             evidence = store.add_evidence(case_id, "log", summary="one line")
             hypothesis = a_hypothesis(store, case_id)
+            a_request(store, case_id)
             called = {"case_create"}
             for name in OTHERS + ["case_open"]:
                 arguments = arguments_for(name, case_id, evidence, hypothesis)

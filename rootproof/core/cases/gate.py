@@ -14,7 +14,9 @@ from typing import Any
 from jsonschema import Draft202012Validator
 
 from rootproof.connectors.case_store import CaseStore, LockedCase
+from rootproof.connectors.code import Code
 from rootproof.core.cases.limits import Limits
+from rootproof.core.cases.observe import Observability
 from rootproof.core.cases.tools import ROLES, TOOLS, CaseContext, Refused, Tool
 from rootproof.core.masking import clean
 from rootproof.core.reproduce.testbed import Testbed
@@ -40,9 +42,11 @@ class Gate:
         limits: Limits,
         tools: Mapping[str, Tool] = TOOLS,
         testbed: Testbed | None = None,
+        observe: Observability | None = None,
+        code: Code | None = None,
     ) -> None:
         self.store, self.mask, self.limits, self.tools = store, mask, limits, tools
-        self.testbed = testbed
+        self.testbed, self.observe, self.code = testbed, observe, code
         self.case_id: str | None = None
         self._binding = threading.Lock()
 
@@ -123,7 +127,9 @@ class Gate:
                     case.count_step()
         if refused:
             raise refused  # outside the block, so a move to reporting is kept
-        context = CaseContext(self.store, case_id, self.testbed, report)
+        context = CaseContext(
+            self.store, case_id, self.testbed, report, self.mask, self.observe, self.code
+        )
         return tool.handler(context, self.mask(arguments))
 
     def _check(self, tool: Tool, case: LockedCase, arguments: dict, given: dict) -> Refused | None:
