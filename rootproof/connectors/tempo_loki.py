@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 
+from rootproof.connectors.browser import TEST_RUN_MARKER
 from rootproof.connectors.telemetry import Line, Span, TelemetryDown
 
 TEMPO_URL = "http://localhost:3200"
@@ -50,6 +51,7 @@ _EXCEPTION = ("exception.type", "exception.message", "exception.stacktrace")
 # The shop keeps its switches out of telemetry. Anything that still speaks of them is dropped.
 _HIDDEN = re.compile(r":8002\b|\bflags:|/flags\b|\bB\d{3}\b|FLAGS?_URL|FLAG_SERVICE")
 
+_ENTRY_SERVICE = "shoplab-api"  # what a browser talks to
 _LOOK_BACK = timedelta(days=6)  # Tempo searches a week at most
 
 
@@ -173,6 +175,9 @@ class TempoLoki:
             exception=raised and {k: raised[k] for k in _EXCEPTION if k in raised},
             version=resource.get("service.version"),
             environment=resource.get("deployment.environment.name"),
+            entry=given.get("kind") == "SPAN_KIND_SERVER"
+            and resource.get("service.name") == _ENTRY_SERVICE,
+            test_client=TEST_RUN_MARKER in attributes.get("http.user_agent", ""),
         )
 
     def logs(

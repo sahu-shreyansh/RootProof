@@ -39,7 +39,7 @@ def _find(functions: list[Function], args: Mapping[str, Any]) -> list[Function]:
         return [f for f in functions if _serves(f, args["route"].strip())]
     word = args["word"].lower()
     named = [f for f in functions if word in f.function.lower()]
-    return named + [f for f in functions if f not in named and word in f.source.lower()]
+    return named + [f for f in functions if f not in named and word in f.searchable.lower()]
 
 
 def _locate(case: CaseContext, args: Mapping[str, Any]) -> tuple[dict, str | None]:

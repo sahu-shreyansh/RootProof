@@ -180,7 +180,7 @@ def test_no_flag_check_id_or_commit_message_is_ever_shown(store, repo):
     seen = [call(gate, "repo_locate", word=word) for word in ("return", "def", "function")]
 
     text = json.dumps(seen)
-    assert "<switch>" in text
+    assert "if \\u2026" in text and "switch" not in text  # as JSON writes …
     assert not re.search(r"B999|is_on|isOn\(|SECRET|Plant", text)
 
 
@@ -209,3 +209,20 @@ def test_nothing_shown_of_this_repository_gives_an_answer():
     assert not [f for f in functions if "/flags" in f.file or "/tests/" in f.file]
     for function in functions:
         assert not re.search(r"B\d{3}|is_on|isOn|8002|FLAGS", function.source), function
+
+
+@pytest.mark.parametrize(
+    "word", ["switch", "<switch>", "…", "if :", "if …", "if (<", "if (…", "if ()"]
+)
+@pytest.mark.parametrize("where", ["made-up", "this-repository"])
+def test_the_replaced_checks_cannot_be_searched_for(store, repo, word, where):
+    gate = session(store, repo if where == "made-up" else ROOT)
+
+    assert refused(gate, "repo_locate", word=word) == "not_found"
+
+
+def test_a_replaced_check_is_shown_as_neutral_text(store, repo):
+    [match] = call(session(store, repo), "repo_locate", route="POST /orders")["matches"]
+
+    assert "if …:" in match["untrusted"]["source"]
+    assert "switch" not in match["untrusted"]["source"]

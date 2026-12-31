@@ -9,6 +9,7 @@ class Function:
     file: str
     function: str  # a method is written Class.method
     source: str  # without line numbers, and with nothing in it that gives an answer
+    searchable: str  # what a word is looked for in: the source without what was replaced
     routes: tuple[str, ...] = ()  # "POST /orders"
 
 

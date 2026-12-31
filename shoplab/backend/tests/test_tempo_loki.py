@@ -202,3 +202,18 @@ def test_the_versions_are_listed():
 
     assert telemetry.versions(NOW, NOW) == ["0.1.0", "0.2.0"]
     assert json.dumps(telemetry.versions(NOW, NOW))
+
+
+@pytest.mark.parametrize(
+    ("agent", "marked"),
+    [("Mozilla/5.0 Safari/537.36 Rootproof-TestRun", True), ("Mozilla/5.0 Safari/537.36", False)],
+)
+def test_a_test_browsers_span_is_marked_and_its_user_agent_stays_behind(agent, marked):
+    given = span("POST /orders", {"request.id": "r", "http.user_agent": agent})
+    given["kind"] = "SPAN_KIND_SERVER"
+    telemetry, _ = adapter(lambda r: trace_of(given, span("SELECT", {})))
+
+    made = telemetry.trace(trace_id(1))
+
+    assert [(s.entry, s.test_client) for s in made] == [(True, marked), (False, False)]
+    assert "Mozilla" not in repr(made)

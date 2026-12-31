@@ -24,6 +24,7 @@ class FakeTelemetry:
         self.down: set[str] = set()
         self.searches: list[dict] = []
         self.log_requests: list[list[str]] = []
+        self.search_lags = False  # a new trace can be fetched by ID before a search finds it
 
     def add(
         self,
@@ -35,6 +36,8 @@ class FakeTelemetry:
         said: str = "order placed",
         level: str = "info",
         lines: int = 1,
+        test_client: bool = False,
+        arrived: bool = True,
         **attributes: str,
     ) -> str:
         """One request, its trace and its log lines. Returns the request ID."""
@@ -43,8 +46,20 @@ class FakeTelemetry:
         ids |= {"order.id": order} if order else {}
         common = {"version": "9.9", "environment": "staging"}
         self.traces[trace_id(n)] = [
-            Span(trace_id(n), "api", "POST /orders", at, 5.0, "ok", dict(ids), None, **common)
-            for _ in range(spans)
+            Span(
+                trace_id(n),
+                "api",
+                "POST /orders",
+                at,
+                5.0,
+                "ok",
+                dict(ids),
+                None,
+                entry=arrived and i == 0,
+                test_client=test_client and i == 0,
+                **common,
+            )
+            for i in range(spans)
         ]
         self.lines += [
             Line(
@@ -80,7 +95,7 @@ class FakeTelemetry:
             {"request_ids": list(request_ids), "order_id": order_id, "user_id": user_id}
         )
         found = []
-        for found_id, spans in self.traces.items():
+        for found_id, spans in {} if self.search_lags else self.traces.items():
             values = {
                 key: {s.attributes.get(key) for s in spans}
                 for key in ("request.id", "order.id", "user.id")
@@ -116,7 +131,9 @@ class FakeTelemetry:
 
 class FakeCode:
     def functions(self):
-        return [Function("shop/orders.py", "place", "def place():\n    return order", ())]
+        return [
+            Function("shop/orders.py", "place", "def place():\n    return order", "return order")
+        ]
 
     def last_commit(self, function):
         return {"id": "a" * 40, "date": "2026-12-29"}

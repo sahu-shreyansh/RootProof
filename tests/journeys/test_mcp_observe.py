@@ -7,6 +7,7 @@ Run by `make journeys`. Each run resets the shop, so everything in its data is l
 
 import asyncio
 import json
+import time
 
 import psycopg
 from mcp import Client
@@ -36,7 +37,7 @@ def test_a_planted_failure_is_followed_from_its_request_to_its_logs(store):
             content = kept["untrusted"]["content"]
             [placed] = [r for r in content["requests"] if r["submitted_order"]]
             wanted = placed["request_id"]
-            for _ in range(8):  # a new trace takes about half a minute
+            for _ in range(8):  # until it has arrived
                 traces = await ask(client, "traces_query", seen, request_id=wanted)
                 if traces["traces"]:
                     break
@@ -66,5 +67,45 @@ def test_a_planted_failure_is_followed_from_its_request_to_its_logs(store):
         for table in ("events", "evidence", "request_traces"):
             seen += [row[0] for row in conn.execute(f"SELECT t::text FROM {table} t")]  # noqa: S608
     text = json.dumps(seen)
-    for hidden in ("B001", "scenario", "8002", "/flags", "is_on"):
+    for hidden in ("B001", "scenario", ":8002", "/flags", "is_on"):
         assert hidden not in text, hidden
+
+
+def test_a_journey_run_by_hand_never_passes_for_the_reporters(store):
+    """Nothing records its requests, and it signs in as the account that complains."""
+    from rootproof.connectors.playwright_browser import PlaywrightBrowser
+    from rootproof.connectors.shoplab_environment import ShopLabEnvironment
+    from rootproof.connectors.tempo_loki import TempoLoki
+    from rootproof.core.reproduce.assertions import Assertion
+    from rootproof.core.reproduce.runner import run_journey
+    from rootproof.core.reproduce.testbed import Testbed
+    from rootproof.journeys.shoplab import JOURNEYS
+
+    testbed = Testbed(JOURNEYS, ShopLabEnvironment(), PlaywrightBrowser())
+    result = run_journey(
+        testbed.journeys["checkout"],
+        testbed.environment,
+        testbed.browser,
+        params={"payment": "succeed"},
+        assertion=Assertion("order_status", expect="confirmed", fails_when="pending"),
+    )
+    [placed] = [r for r in result.requests if r["submitted_order"]]
+    wanted = placed["request_id"]
+    for _ in range(90):  # or "not found" would only mean "not arrived"
+        if TempoLoki().find_traces(request_ids=[wanted]):
+            break
+        time.sleep(1)
+    assert TempoLoki().find_traces(request_ids=[wanted])
+    case_id = store.create_case("cli", "My order stays pending", reporter="u_asha")
+
+    async def ask_for_it() -> list:
+        async with Client(server()) as client:
+            seen = []
+            await investigate(client, case_id, seen)
+            return [
+                await ask(client, "traces_query", seen, request_id=wanted),
+                await ask(client, "traces_query", seen, order_id=result.order_id),
+            ]
+
+    for answer in asyncio.run(ask_for_it()):
+        assert answer.get("code") == "not_found", answer

@@ -25,6 +25,8 @@ class Span:
     exception: dict[str, str] | None = None
     version: str | None = None
     environment: str | None = None
+    entry: bool = False  # the span the request came in on. It ends last
+    test_client: bool = False  # one of Rootproof's own test browsers sent the request
 
 
 @dataclass(frozen=True)

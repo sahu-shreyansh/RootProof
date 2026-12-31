@@ -35,14 +35,19 @@ _LEFT_OUT = {
 
 # A check of a switch, and any flag ID left over, are taken out of what is shown.
 _SWITCH = re.compile(r"(?:await\s+)?(?:flags\.is_on|\bisOn)\([^()]*\)")
+_REPLACED = "…"
 _FLAG_ID = re.compile(r"\bB\d{3}\b")
 _DECLARED = re.compile(
     r"^(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\s+(\w+)|const\s+(\w+)\s*=)"
 )
 
 
-def _clean(source: str) -> str:
-    return _FLAG_ID.sub("…", _SWITCH.sub("<switch>", source))
+def _clean(source: str) -> tuple[str, str]:
+    """What is shown, and what is searched. A line that held a check is searched for nothing,
+    so that no search can list the places where there is one."""
+    marked = _FLAG_ID.sub(_REPLACED, _SWITCH.sub(_REPLACED, source))
+    searched = "\n".join(line for line in marked.splitlines() if _REPLACED not in line)
+    return marked, searched
 
 
 def _routes(node: ast.FunctionDef | ast.AsyncFunctionDef) -> tuple[str, ...]:
@@ -67,8 +72,8 @@ def _python(file: str, text: str) -> list[tuple[Function, int, int]]:
                 visit(node.body, f"{prefix}{node.name}.")
             elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
                 first = min([node.lineno, *(d.lineno for d in node.decorator_list)])
-                source = _clean("\n".join(lines[first - 1 : node.end_lineno]))
-                function = Function(file, prefix + node.name, source, _routes(node))
+                source, searched = _clean("\n".join(lines[first - 1 : node.end_lineno]))
+                function = Function(file, prefix + node.name, source, searched, _routes(node))
                 found.append((function, first, node.end_lineno))
 
     visit(ast.parse(text).body, "")
@@ -90,9 +95,9 @@ def _typescript(file: str, text: str) -> list[tuple[Function, int, int]]:
                 (i for i in closing if not lines[i].endswith("{")),
                 len(lines) - 1,
             )
-        source = _clean("\n".join(lines[first : last + 1]))
+        source, searched = _clean("\n".join(lines[first : last + 1]))
         name = declared[1] or declared[2]
-        found.append((Function(file, name, source), first + 1, last + 1))
+        found.append((Function(file, name, source, searched), first + 1, last + 1))
     return found
 
 

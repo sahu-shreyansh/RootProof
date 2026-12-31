@@ -557,3 +557,103 @@ def test_a_case_stopped_mid_query_keeps_nothing(store, admin, telemetry, name, g
 
     assert refused(gate, name, **given) == "stopped"
     assert [row[1] for row in evidence(admin)] == ["test_run"]
+
+
+# Rootproof's own test browsers
+
+
+@pytest.mark.parametrize(
+    "given",
+    [{"request_id": request_id(1)}, {"order_id": "o_1"}, {"trace_id": trace_id(1)}],
+    ids=["request", "order", "trace"],
+)
+@pytest.mark.parametrize("name", QUERIES)
+def test_a_test_browsers_request_is_never_the_reporters(store, admin, telemetry, name, given):
+    """Nothing in request_traces knows of it: a journey by hand, or a server that died."""
+    telemetry.add(1, user=ASHA, order="o_1", spans=2, test_client=True)
+    gate = open_case(store, telemetry, reporter=ASHA)
+
+    assert refused(gate, name, **given) == "not_found"
+    assert call(gate, name, **WINDOW)[KINDS[name]] == []
+    assert saved(admin) == []
+
+
+@pytest.mark.parametrize("name", QUERIES)
+def test_a_trace_still_without_its_entry_span_confirms_nothing(store, telemetry, name):
+    """The entry span carries the user agent, and arrives last."""
+    telemetry.add(1, user=ASHA, arrived=False)
+    gate = open_case(store, telemetry, reporter=ASHA)
+
+    assert refused(gate, name, request_id=request_id(1)) == "not_found"
+
+
+def test_a_cases_own_trace_is_not_there_until_its_entry_span_is(store, admin, telemetry):
+    telemetry.add(1, user=ASHA, arrived=False)
+    gate = open_case(store, telemetry)
+    a_run(store, gate, "fail", 1)
+
+    result = call(gate, "traces_query")
+
+    assert (result["traces"], result["not_there_yet"]) == ([], [request_id(1)])
+
+
+def test_the_mark_of_a_test_browser_is_not_returned(store, admin, telemetry):
+    telemetry.add(1, user=ASHA, test_client=True)
+    gate = open_case(store, telemetry)
+    a_run(store, gate, "fail", 1)
+
+    text = json.dumps(call(gate, "traces_query")) + everything_but_the_scenario(admin)
+
+    assert "test_client" not in text and "entry" not in text
+
+
+# The trace ID comes from the logs
+
+
+@pytest.mark.parametrize("reporter", [ASHA, None])
+def test_a_trace_the_search_has_not_reached_yet_is_found_by_its_logs(store, telemetry, reporter):
+    telemetry.add(1, user=ASHA)
+    telemetry.search_lags = True
+    gate = open_case(store, telemetry, reporter=reporter)
+    if not reporter:
+        a_run(store, gate, "fail", 1)
+
+    assert found(call(gate, "traces_query", request_id=request_id(1))) == [request_id(1)]
+
+
+@pytest.mark.parametrize("why", ["loki-down", "no-lines"])
+def test_without_the_logs_the_search_still_finds_it(store, telemetry, why):
+    telemetry.add(1, user=ASHA)
+    if why == "loki-down":
+        telemetry.down = {"Loki"}
+    else:
+        telemetry.lines = []
+    gate = open_case(store, telemetry, reporter=ASHA)
+
+    assert found(call(gate, "traces_query", request_id=request_id(1))) == [request_id(1)]
+
+
+def test_the_users_on_the_trace_are_checked_whatever_the_logs_say(store, telemetry):
+    telemetry.add(1, user=BEN)
+    telemetry.search_lags = True
+    gate = open_case(store, telemetry, reporter=ASHA)
+
+    assert refused(gate, "traces_query", request_id=request_id(1)) == "not_found"
+
+
+# Times at the ends of the calendar
+
+
+@pytest.mark.parametrize(
+    "when", ["0001-01-01T00:00:00+00:00", "9999-12-31T23:59:59+00:00"], ids=["first", "last"]
+)
+@pytest.mark.parametrize("name", [*QUERIES, "release_at"])
+def test_a_time_at_the_end_of_the_calendar_is_invalid(store, telemetry, name, when):
+    gate = open_case(store, telemetry, reporter=ASHA)
+    given = {"time": when} if name == "release_at" else {"from": when, "to": when}
+    if name != "release_at":
+        end = "0001-01-01T01:00:00+00:00" if when.startswith("0001") else when
+        start = when if when.startswith("0001") else "9999-12-31T23:00:00+00:00"
+        given = {"from": start, "to": end}
+
+    assert refused(gate, name, **given) == "invalid"

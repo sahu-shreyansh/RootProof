@@ -129,15 +129,16 @@ uv run rootproof scenario set --flag B001   # the planted bug that test runs wil
 uv run rootproof case new --reporter u_asha --text "My order stays pending after I pay"
 ```
 
-A new trace takes about half a minute to become searchable in Tempo. The two query tools wait
-`ROOTPROOF_TRACE_WAIT_S` seconds (10 by default) and then say it is not there yet. They read Tempo
-and Loki at `TEMPO_URL` and `LOKI_URL` (the local stack by default). `repo_locate` reads this
-repository (`ROOTPROOF_REPO` points elsewhere) and **shows both sides of each flag branch**, so
-its results are for development only.
-
 It prints the case ID, which you give the agent to open. A case keeps the scenario that was set
 when it was made. `rootproof scenario clear` switches everything off for the cases made after. The URL is the local default; see
 `.env.example` for the other settings.
+
+`traces_query` and `logs_query` find a new request by its log lines. They wait
+`ROOTPROOF_TRACE_WAIT_S` seconds (10 by default) for one that has not arrived and then say it is
+not there yet. A search by order ID or by time can lag about half a minute behind. They read Tempo
+and Loki at `TEMPO_URL` and `LOKI_URL` (the local stack by default). `repo_locate` reads this
+repository (`ROOTPROOF_REPO` points elsewhere) and **shows both sides of each flag branch**, so
+its results are for development only.
 
 ## Commands
 

@@ -23,7 +23,7 @@ MAX_VALUE = 2000  # of one attribute or message
 LEVELS = ("debug", "info", "warning", "error", "critical")
 _CANDIDATES = 100  # requests or traces looked at before the limits above
 
-NOT_FOUND = "nothing of that ID is there for this case: a new one can take half a minute to arrive"
+NOT_FOUND = "nothing of that ID is there for this case: a new one can take a few seconds to arrive"
 _IDS = {
     "request_id": re.compile(r"req_[0-9a-f]{32}"),
     "order_id": re.compile(r"[A-Za-z0-9_-]{1,64}"),
@@ -56,6 +56,8 @@ def _instant(value: str) -> datetime:
     parsed = datetime.fromisoformat(value)
     if parsed.tzinfo is None:
         raise ValueError("no time zone")
+    if not 2000 <= parsed.year <= 2100:  # further out, the arithmetic on it overflows
+        raise ValueError("not a time telemetry can have")
     return parsed
 
 
@@ -92,6 +94,31 @@ def _trace_of(spans: list[Span]) -> tuple[str | None, set[str]]:
     return (requests.pop() if len(requests) == 1 else None), users
 
 
+def _arrived(spans: list[Span]) -> bool:
+    """The span a request came in on ends last, and says who sent it."""
+    return any(s.entry for s in spans)
+
+
+def _customers(spans: list[Span]) -> bool:
+    """Whether a customer can have made it: never one of Rootproof's own test browsers."""
+    return _arrived(spans) and not any(s.test_client for s in spans)
+
+
+def _trace_ids(case: CaseContext, request_ids: list[str], start=None, end=None) -> list[str]:
+    """The logs name a trace well before a search of the traces finds it."""
+    telemetry = case.observe.telemetry
+    try:
+        lines = telemetry.logs(request_ids, start, end)
+    except TelemetryDown:
+        lines = []  # the search below still works
+    named = {line.request_id: line.trace_id for line in lines if line.trace_id}
+    unnamed = [i for i in request_ids if i not in named]
+    found = list(dict.fromkeys(named.values()))
+    if unnamed:
+        found += telemetry.find_traces(request_ids=unnamed, start=start, end=end, limit=_CANDIDATES)
+    return found
+
+
 def _confirm(
     case: CaseContext, reporter: str, field: str, value: str, start, end
 ) -> list[tuple[Request, list[Span]]]:
@@ -102,7 +129,7 @@ def _confirm(
         if field == "trace_id":
             traces = [value]
         elif field == "request_id":
-            traces = observe.telemetry.find_traces(request_ids=[value], start=start, end=end)
+            traces = _trace_ids(case, [value], start, end)
         else:
             traces = observe.telemetry.find_traces(
                 order_id=value, user_id=reporter, start=start, end=end
@@ -111,7 +138,7 @@ def _confirm(
         for trace_id in traces[:_CANDIDATES]:
             spans = observe.telemetry.trace(trace_id)
             request_id, users = _trace_of(spans)
-            if not request_id or users != {reporter}:
+            if not request_id or users != {reporter} or not _customers(spans):
                 continue
             if case.store.from_test_runs([request_id]):
                 continue  # a test run signs in as the same account, and is not the customer
@@ -140,11 +167,11 @@ def _traces_of(case: CaseContext, requests: list[Request], wait: bool) -> dict[s
         known = [wanted[i].trace_id for i in missing if wanted[i].trace_id]
         unknown = [i for i in missing if not wanted[i].trace_id]
         if unknown:
-            known += observe.telemetry.find_traces(request_ids=unknown, limit=_CANDIDATES)
+            known += _trace_ids(case, unknown)
         for trace_id in known:
             found = observe.telemetry.trace(trace_id)
             request_id, _ = _trace_of(found)
-            if request_id in wanted:
+            if request_id in wanted and _arrived(found):
                 spans[request_id] = found
         if len(spans) == len(wanted) or time.monotonic() >= deadline:
             return spans
@@ -191,7 +218,9 @@ def _requests(case: CaseContext, args: Mapping[str, Any]) -> tuple[list[Request]
         request_id, users = _trace_of(found)
         if not request_id or users != {reporter} or request_id in spans:
             continue
-        if request_id not in by_id and case.store.from_test_runs([request_id]):
+        if request_id not in by_id and (
+            not _customers(found) or case.store.from_test_runs([request_id])
+        ):
             continue
         order = next((s.attributes["order.id"] for s in found if "order.id" in s.attributes), None)
         requests.append(
@@ -217,6 +246,7 @@ def _shortened(record: Any) -> Any:
 def _span(span: Span) -> dict[str, Any]:
     shown = asdict(span)
     del shown["trace_id"], shown["version"], shown["environment"]
+    del shown["entry"], shown["test_client"]
     shown["start"] = span.start.isoformat()
     return _shortened(shown)
 
