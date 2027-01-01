@@ -12,7 +12,7 @@ from typing import Any
 
 from rootproof.connectors.case_store import CaseStore, LockedCase
 from rootproof.connectors.test_environment import EnvironmentFailure, Scenario
-from rootproof.core.cases.base import CaseContext, Refused, Tool, check_not_stopped, text
+from rootproof.core.cases.base import CaseContext, Refused, Tool, check_open, text
 from rootproof.core.cases.findings import refresh
 from rootproof.core.cases.runs import NOT_SET_UP, record_run, requests_of, save_discarded
 from rootproof.core.reproduce.assertions import Assertion
@@ -83,7 +83,7 @@ def _verify(case: CaseContext, args: Mapping[str, Any]) -> tuple[dict, str | Non
 def _attempt(case: CaseContext, args: Mapping[str, Any], turn, alive) -> tuple[dict, str]:
     store, testbed = case.store, case.testbed
     with store.locked(case.case_id) as locked:
-        check_not_stopped(locked.status)
+        check_open(locked.status)
         if locked.status != "investigating":
             raise Refused("wrong_state", f"cause_verify is not allowed while {locked.status}")
         if refused := _why_not(locked, args):
@@ -172,7 +172,7 @@ def _runs(
 
 def _record(case: CaseContext, test, result, hypothesis_id: str, number: int) -> str | None:
     with case.store.locked(case.case_id) as locked:
-        check_not_stopped(locked.status)
+        check_open(locked.status)
         if result.environment is None:
             return None
         extra = {"verification": {"hypothesis_id": hypothesis_id, "run": number}}
@@ -184,7 +184,7 @@ def _record(case: CaseContext, test, result, hypothesis_id: str, number: int) ->
 
 def _conclude(case: CaseContext, tested: Mapping, test, result: str, runs: list) -> None:
     with case.store.locked(case.case_id) as locked:
-        check_not_stopped(locked.status)
+        check_open(locked.status)
         now = next(h for h in locked.hypotheses() if h["id"] == tested["id"])
         # A claim reworded or withdrawn while the runs were going is not the one that was tested.
         if now["suspect"] != tested["suspect"] or now["status"] == "withdrawn":

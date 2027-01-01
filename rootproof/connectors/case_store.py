@@ -28,6 +28,24 @@ class LockedCase(Protocol):
     def saved_test(self, test_id: str) -> dict[str, Any]:
         """Its id, journey, params and assertion."""
 
+    def challenges(self) -> list[dict[str, Any]]:
+        """Oldest first. ``counts`` says one was made since its cause's claim last changed."""
+
+    def add_challenge(
+        self, hypothesis_id: str, objections: str, evidence_ids: list[str], role: str
+    ) -> str: ...
+
+    def answer_challenge(self, challenge_id: str, answer: str, evidence_ids: list[str]) -> None:
+        """Only one with no answer yet."""
+
+    def roles(self, refused_with: tuple[str, ...]) -> list[str]:
+        """The roles on calls that did not end with one of these."""
+
+    def evidence_links(self) -> list[dict[str, Any]]: ...
+
+    def finish(self, outcome: str, environment: str | None, report: dict[str, Any]) -> str:
+        """Save the report, set the outcome and move to ``awaiting_review``. The report's ID."""
+
     def owns(self, kind: str, record_id: str) -> bool:
         """Whether the ``evidence``, ``hypothesis``, ``challenge`` or ``test`` is this case's."""
 
@@ -86,6 +104,9 @@ class CaseStore(Protocol):
 
     def abandoned(self, case_id: str) -> AbstractContextManager[bool]:
         """Whether nobody is verifying this case, holding it so that nobody starts to."""
+
+    def report(self, case_id: str) -> dict[str, Any] | None:
+        """The finished report, or None."""
 
     def view(self, case_id: str) -> dict[str, Any]: ...
 

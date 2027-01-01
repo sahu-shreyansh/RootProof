@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from typing import Any
 
-from rootproof.core.cases.base import CaseContext, Refused, Tool, check_not_stopped, filled, text
+from rootproof.core.cases.base import CaseContext, Refused, Tool, check_open, filled, text
 from rootproof.core.cases.findings import refresh
 
 FIELDS = ("statement", "suspect", "evidence_ids", "alternatives")
@@ -55,7 +55,7 @@ def _still_open(hypothesis: Mapping[str, Any]) -> None:
 
 def _record(case: CaseContext, args: Mapping[str, Any]) -> tuple[dict, str | None]:
     with case.store.locked(case.case_id) as locked:
-        check_not_stopped(locked.status)
+        check_open(locked.status)
         hypothesis_id = locked.add_hypothesis({k: args[k] for k in FIELDS if k in args})
         refresh(locked)
         made = _one(locked.hypotheses(), hypothesis_id)
@@ -64,7 +64,7 @@ def _record(case: CaseContext, args: Mapping[str, Any]) -> tuple[dict, str | Non
 
 def _change(case: CaseContext, hypothesis_id: str, changes: dict) -> tuple[dict, str]:
     with case.store.locked(case.case_id) as locked:
-        check_not_stopped(locked.status)
+        check_open(locked.status)
         _still_open(_one(locked.hypotheses(), hypothesis_id))
         if changes:
             locked.change_hypothesis(hypothesis_id, changes)

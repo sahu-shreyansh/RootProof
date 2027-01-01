@@ -13,6 +13,19 @@ if TYPE_CHECKING:
     from rootproof.core.cases.observe import Observability
 
 ROLES = ("lead", "evidence", "reproducer", "skeptic", "single")
+# Every code a refused or failed call ends with. An event keeps it as the call's output.
+ERROR_CODES = (
+    "not_bound",
+    "stopped",
+    "wrong_state",
+    "budget_exhausted",
+    "challenge_required",
+    "invalid",
+    "not_found",
+    "out_of_scope",
+    "unavailable",
+    "internal",
+)
 
 
 class Refused(Exception):
@@ -35,6 +48,7 @@ class CaseContext:
     observe: "Observability | None" = None
     code: Code | None = None
     held: Any = None  # what the tool's ``hold`` gave
+    role: str | None = None  # as the agent reported it: recorded, never checked for access
 
 
 # A handler returns what the agent sees, and what the event records as the output.
@@ -83,7 +97,9 @@ def filled(description: str, limit: int = 2000) -> dict[str, Any]:
     return text(description, limit) | {"pattern": "\\S"}
 
 
-def check_not_stopped(status: str) -> None:
-    """The kill switch may have been used since the gate let the call in."""
+def check_open(status: str) -> None:
+    """The case may have been stopped or finished since the gate let the call in."""
     if status == "stopped":
         raise Refused("stopped", "the case was stopped: nothing more is recorded")
+    if status in ("awaiting_review", "closed"):
+        raise Refused("wrong_state", "the case is finished: nothing more is recorded")

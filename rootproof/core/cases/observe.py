@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from rootproof.connectors.telemetry import Line, Span, Telemetry, TelemetryDown
-from rootproof.core.cases.base import CaseContext, Refused, Tool, check_not_stopped, text
+from rootproof.core.cases.base import CaseContext, Refused, Tool, check_open, text
 from rootproof.core.cases.findings import refresh
 
 MAX_TRACES = 20
@@ -262,7 +262,7 @@ def _save(case: CaseContext, records: list[tuple[str, Request, dict]]) -> list[s
     """Keep the confirmed requests, fill in trace IDs and save the evidence, all or nothing."""
     ids = []
     with case.store.locked(case.case_id) as locked:
-        check_not_stopped(locked.status)
+        check_open(locked.status)
         for type_, request, evidence in records:
             if request.confirm:
                 locked.add_requests(
@@ -418,7 +418,7 @@ def _release(case: CaseContext, args: Mapping[str, Any]) -> tuple[dict, str | No
     around = timedelta(hours=1)
     versions = case.observe.telemetry.versions(when - around, when + around)
     with case.store.locked(case.case_id) as locked:
-        check_not_stopped(locked.status)
+        check_open(locked.status)
         evidence_id = locked.add_evidence(
             "trace",
             summary=f"releases seen around {when.isoformat()}: {', '.join(versions) or 'none'}",

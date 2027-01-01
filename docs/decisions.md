@@ -89,3 +89,8 @@ One line each, newest last.
 | 2026-12-31 | One verification at a time and a dead server's case are told by PostgreSQL advisory locks. | The database lets them go when the server dies, with no timeout to guess. |
 | 2026-12-31 | A verified finding is kept on its hypothesis, in `verification`. | Findings are worked out again at every change and need something to work from. |
 | 2027-01-01 | Reopening a case left in `verifying` does not reset the shop; the next run's reset does. | A dead server's run lock outlasts an early reopen, so that reset waited and restored nothing. |
+| 2027-01-01 | A finished report is saved in a new table, `reports`, that the normal user can't change. | The design returns a `report_id` but names no table, and a report must stay as the reviewer sees it. |
+| 2027-01-01 | `case_finish` also returns the environment, and a person reads the report with `rootproof report`. | An outcome is always shown with its environment, and nothing else could show the report yet. |
+| 2027-01-01 | A finished case refuses every write, including from calls that were already running. | The report would no longer match the case. |
+| 2027-01-01 | With equal findings the outcome names staging; with insufficient evidence, the environment tests ran in, or none. | The design does not say. |
+| 2027-01-01 | A report says several agents took part when a call reported `evidence`, `reproducer` or `skeptic`. | A lead that falls back to doing every job reports `single` and is one agent. |

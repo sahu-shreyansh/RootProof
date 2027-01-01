@@ -29,6 +29,7 @@ TABLES = [
     "events",
     "evidence",
     "hypotheses",
+    "reports",
     "request_traces",
     "reviews",
     "saved_tests",
@@ -99,6 +100,7 @@ MINIMUM = {
         "idempotency_key": "k",
     },
     "reviews": {"reviewer": "rev", "verdict": "accept"},
+    "reports": {"content": {}},
     "saved_tests": {"assertion": {}},
     "request_traces": {"request_id": "req_1", "trace_id": "t", "environment": "staging"},
 }

@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from rootproof.connectors.case_store import CaseStore
-from rootproof.core.cases import hypotheses, locate, observe, runs, verify
+from rootproof.core.cases import finish, hypotheses, locate, observe, runs, verify
 from rootproof.core.cases.base import ROLES, CaseContext, Refused, Tool, filled, text
 
 __all__ = ["ROLES", "TOOLS", "CaseContext", "Refused", "Tool"]
@@ -131,5 +131,6 @@ TOOLS = {
         *observe.TOOLS,
         *locate.TOOLS,
         *verify.TOOLS,
+        *finish.TOOLS,
     )
 }

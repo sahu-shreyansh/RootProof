@@ -10,7 +10,8 @@ Rootproof supplies the tools and keeps the evidence. It makes no AI calls of its
 
 ## Status
 
-Early development. **Rootproof can't investigate a complaint yet.**
+Early development. **An agent can take a complaint to a finished report with these tools, but
+the skill and the four agents that would do it for you are not built yet.**
 
 **Works today**
 
@@ -21,7 +22,7 @@ Early development. **Rootproof can't investigate a complaint yet.**
 - Assertions that tell a specific failure (`fail`) apart from a broken run (`error`).
 - Rootproof's database tables and their migrations. The database itself keeps tenants apart, lets
   events only be added, and lets the scenario be set but not read back.
-- The first part of Rootproof's MCP server: an agent can create or open a case, store its
+- Rootproof's MCP server: an agent can create or open a case, store its
   reading of the complaint and read the case's evidence. Every call is checked, counted and
   recorded, and personal data is masked.
 - Reproducing a failure through those tools: an agent runs a journey against an assertion, the
@@ -32,25 +33,22 @@ Early development. **Rootproof can't investigate a complaint yet.**
   reporter's requests, with personal data masked.
 - Verifying a cause: the server runs a test that failed with the suspected cause on, off and on
   again, and only fail, pass, fail verifies it. The agent never sees or sets a switch.
-
-**Being built next**
-
-- The MCP tools that challenge a cause and finish a case.
+- Finishing a case: a cause has to be challenged and every challenge answered, the server works
+  out the outcome, and the report is saved for a person to read.
 
 **Planned, not built**
 
 - The four agents and the skill that runs them.
-- The server's cause check.
 - Complaint intake, a "Report a problem" button and exploring the shop beyond the scripted
   journeys.
-- Engineering reports, a dashboard and reviews.
+- A readable report page, the dashboard and reviews. Today `rootproof report` prints JSON.
 - A benchmark, Codex support and packaging.
 - Release testing, production alerts and support tickets (versions 2 to 4).
 
 ## How it works
 
-This is the [design](docs/design/v1.md). **The agents and the cause check are designed but not
-built.**
+This is the [design](docs/design/v1.md). The server's side is built, the cause check included.
+**The four agents and the skill that runs them are designed but not built.**
 
 Four agents run inside your own Claude Code or Codex and share one case and one budget:
 
@@ -119,6 +117,7 @@ The tools are:
 | The case | `case_create`, `case_open`, `case_get`, `case_set_hypothesis` |
 | Reproducing | `journey_list`, `journey_run` |
 | Possible causes | `hypothesis_record`, `hypothesis_update`, `hypothesis_withdraw`, `cause_verify` |
+| Challenges and finishing | `challenge_record`, `challenge_answer`, `case_finish` |
 | Telemetry and code | `traces_query`, `logs_query`, `release_at`, `repo_locate` |
 | Evidence | `evidence_list`, `evidence_get` |
 
@@ -126,7 +125,13 @@ The tools are:
 `journey_run` can take over a minute, and `cause_verify`, which makes up to three runs, a few
 minutes. A case has three verifications. It finds what can be switched in `shoplab/bugs/`, under
 `ROOTPROOF_REPO` if that is set; so far only the planted bugs have a switch, not stopped
-services. To make a case for a complaint yourself, run this in your own terminal:
+services.
+
+`case_finish` ends a case. Read its report with
+`uv run rootproof report <case_id>` (with `ROOTPROOF_DATABASE_URL` set as below). The `case_ask`
+and `browser_*` tools in the design are not built.
+
+To make a case for a complaint yourself, run this in your own terminal:
 
 ```sh
 export ROOTPROOF_DATABASE_URL=postgresql://rootproof_app:rootproof-app-local@localhost:5433/rootproof
@@ -183,6 +188,7 @@ Prefix each with `uv run`.
 | --- | --- | --- |
 | `rootproof migrate` | Create or update Rootproof's tables. `make up` does this for you | Kept |
 | `rootproof mcp` | Serve the tools to one agent session. The agent host starts it | Kept |
+| `rootproof report <case_id>` | Print a finished case's report | Kept |
 | `rootproof case new` | Create a case for a complaint and print its ID | Kept |
 | `rootproof scenario set --flag <id>` or `scenario clear` | Choose which planted bugs new cases have in their test runs | Kept |
 | `rootproof case stop <id>` or `--all` | Stop cases: no tool works on a stopped case | Kept |

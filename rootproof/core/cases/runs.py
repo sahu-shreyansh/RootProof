@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from rootproof.connectors.case_store import CaseStore, LockedCase
-from rootproof.core.cases.base import CaseContext, Refused, Tool, check_not_stopped, text
+from rootproof.core.cases.base import CaseContext, Refused, Tool, check_open, text
 from rootproof.core.cases.findings import refresh
 from rootproof.core.reproduce.assertions import AMOUNT_FAILURES, SETTINGS, STATUSES, Assertion
 from rootproof.core.reproduce.runner import Journey, Result, run_journey
@@ -130,7 +130,7 @@ def record_run(
 def _record(case: CaseContext, args: Mapping[str, Any], result: Result) -> tuple[dict, str]:
     journey, store = case.testbed.journeys[args["journey"]], case.store
     with store.locked(case.case_id) as locked:
-        check_not_stopped(locked.status)
+        check_open(locked.status)
         if result.environment is None:  # nothing was run, so there is nothing to keep
             return {"result": "error", "reason": NOT_SET_UP}, "error"
         test_id = locked.save_test(journey.name, result.params, args["assertion"])
