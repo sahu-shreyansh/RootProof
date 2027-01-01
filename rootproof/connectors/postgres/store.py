@@ -100,6 +100,65 @@ class _Locked:
             (*self._case, test_id),
         ).fetchone()
 
+    def challenges(self) -> list[dict[str, Any]]:
+        """Each with whether it was made since its cause's claim last changed."""
+        return self._conn.execute(
+            "SELECT c.id AS challenge_id, c.hypothesis_id, c.objections, c.evidence_ids,"
+            " c.agent_role, c.answer, c.answer_evidence_ids, c.answer IS NOT NULL AS answered,"
+            " c.created_at > h.claim_changed_at AS counts"
+            " FROM challenges c JOIN hypotheses h"
+            " ON (h.tenant_id, h.case_id, h.id) = (c.tenant_id, c.case_id, c.hypothesis_id)"
+            " WHERE c.tenant_id = %s AND c.case_id = %s ORDER BY c.created_at, c.id",
+            self._case,
+        ).fetchall()
+
+    def add_challenge(
+        self, hypothesis_id: str, objections: str, evidence_ids: list[str], role: str
+    ) -> str:
+        return self._conn.execute(
+            "INSERT INTO challenges (tenant_id, case_id, hypothesis_id, objections,"
+            " evidence_ids, agent_role) VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
+            (*self._case, hypothesis_id, self._store.mask(objections), evidence_ids, role),
+        ).fetchone()["id"]
+
+    def answer_challenge(self, challenge_id: str, answer: str, evidence_ids: list[str]) -> None:
+        self._conn.execute(
+            "UPDATE challenges SET answer = %s, answer_evidence_ids = %s,"
+            " answered_at = clock_timestamp()"
+            " WHERE tenant_id = %s AND case_id = %s AND id = %s AND answer IS NULL",
+            (self._store.mask(answer), evidence_ids, *self._case, challenge_id),
+        )
+
+    def roles(self) -> list[str]:
+        """The roles that agents reported on their calls."""
+        rows = self._conn.execute(
+            "SELECT DISTINCT agent_role FROM events WHERE tenant_id = %s AND case_id = %s"
+            " AND agent_role IS NOT NULL ORDER BY agent_role",
+            self._case,
+        ).fetchall()
+        return [row["agent_role"] for row in rows]
+
+    def evidence_links(self) -> list[dict[str, Any]]:
+        return self._conn.execute(
+            "SELECT id AS evidence_id, type, environment, app_version, summary FROM evidence"
+            " WHERE tenant_id = %s AND case_id = %s ORDER BY captured_at, id",
+            self._case,
+        ).fetchall()
+
+    def finish(self, outcome: str, environment: str | None, report: dict[str, Any]) -> str:
+        """Save the report and hand the case to a reviewer."""
+        report_id = self._conn.execute(
+            "INSERT INTO reports (tenant_id, case_id, content) VALUES (%s, %s, %s) RETURNING id",
+            (*self._case, Jsonb(self._store.mask(report))),
+        ).fetchone()["id"]
+        self._conn.execute(
+            "UPDATE cases SET outcome = %s, outcome_environment = %s"
+            " WHERE tenant_id = %s AND id = %s",
+            (outcome, environment, *self._case),
+        )
+        self.move("awaiting_review")
+        return report_id
+
     def owns(self, kind: str, record_id: str) -> bool:
         query = sql.SQL("SELECT 1 FROM {} WHERE tenant_id = %s AND case_id = %s AND id = %s")
         query = query.format(sql.Identifier(_OWNED[kind]))
@@ -327,10 +386,19 @@ class PostgresCaseStore:
         with self._session() as conn:
             yield self._take(conn, _CASE_VERIFYING, case_id)
 
+    def report(self, case_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT content FROM reports WHERE tenant_id = %s AND case_id = %s",
+                (self.tenant, case_id),
+            ).fetchone()
+        return row and row["content"]
+
     def view(self, case_id: str) -> dict[str, Any]:
         case = (self.tenant, case_id)
         with self._connect() as conn:
-            columns = "workflow_status, reporter_user_id, hypothesis, findings, outcome, budget"
+            columns = "workflow_status, reporter_user_id, hypothesis, findings, budget"
+            columns += ", outcome, outcome_environment"
             row = conn.execute(
                 f"SELECT {columns}, {_ELAPSED} FROM cases"  # noqa: S608
                 " WHERE tenant_id = %s AND id = %s",
@@ -369,6 +437,7 @@ class PostgresCaseStore:
             "reporter_user_id": row["reporter_user_id"],
             "findings": row["findings"],
             "outcome": row["outcome"],
+            "outcome_environment": row["outcome_environment"],
             "budget_left": left,
             "untrusted": {
                 "signals": signals,

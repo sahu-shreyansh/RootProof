@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from rootproof.connectors.code import Function
-from rootproof.core.cases.base import CaseContext, Refused, Tool, check_not_stopped, filled
+from rootproof.core.cases.base import CaseContext, Refused, Tool, check_open, filled
 
 MAX_MATCHES = 10
 MAX_SOURCE = 4000
@@ -55,7 +55,7 @@ def _locate(case: CaseContext, args: Mapping[str, Any]) -> tuple[dict, str | Non
 
     shown = []
     with case.store.locked(case.case_id) as locked:
-        check_not_stopped(locked.status)
+        check_open(locked.status)
         for function, source, commit in matches:
             evidence_id = locked.add_evidence(
                 "code",

@@ -135,6 +135,7 @@ def arguments_for(
     evidence_id: str,
     hypothesis_id: str = "hyp_none",
     test_id: str = "test_none",
+    challenge_id: str = "chal_none",
 ) -> dict:
     """Arguments that fit each tool. A new tool has to be given some here."""
     return {
@@ -158,7 +159,20 @@ def arguments_for(
         "release_at": {"time": "2026-12-31T10:00:00+00:00"},
         "repo_locate": {"word": "order"},
         "cause_verify": {"hypothesis_id": hypothesis_id, "test_id": test_id},
+        "challenge_record": {"hypothesis_id": hypothesis_id, "objections": "not proven"},
+        "challenge_answer": {"challenge_id": challenge_id, "answer": "it is"},
+        "case_finish": {
+            "summary": "It broke",
+            "steps": ["Pay"],
+            "suggested_fix": "none",
+            "missing": "the time it happened",
+        },
     }[name]
+
+
+def a_challenge(store, case_id: str, hypothesis_id: str) -> str:
+    with store.locked(case_id) as case:
+        return case.add_challenge(hypothesis_id, "not proven", [], "skeptic")
 
 
 def a_test(store, case_id: str) -> str:
@@ -268,10 +282,11 @@ def test_a_real_client_can_call_every_tool(store, admin, backends):
             a_request(store, case_id)
             suspected = a_hypothesis(store, case_id)  # the other one is withdrawn on the way
             test_id = something_to_verify(store, case_id, suspected)
+            challenged = a_challenge(store, case_id, suspected)
             called = {"case_create"}
             for name in OTHERS + ["case_open"]:
-                used = suspected if name == "cause_verify" else hypothesis
-                arguments = arguments_for(name, case_id, evidence, used, test_id)
+                used = suspected if name in ("cause_verify", "challenge_record") else hypothesis
+                arguments = arguments_for(name, case_id, evidence, used, test_id, challenged)
                 ok, result = await ask(client, name, **arguments)
                 if name == "cause_verify":  # no shop is there to run the test in
                     assert result["code"] == "unavailable", result
@@ -417,8 +432,11 @@ def test_the_report_tools_still_work_once_the_budget_is_spent(store, admin, name
     hypothesis = a_hypothesis(store, session.case_id)
 
     allow(admin, name, session.case_id)
-    call(session, name, **arguments_for(name, session.case_id, evidence, hypothesis))
-    assert status(admin, session.case_id) == "reporting"
+    challenge = a_challenge(store, session.case_id, hypothesis)
+    arguments = arguments_for(name, session.case_id, evidence, hypothesis, challenge_id=challenge)
+    call(session, name, **arguments)
+    after = "awaiting_review" if name == "case_finish" else "reporting"
+    assert status(admin, session.case_id) == after
     assert used(admin, session.case_id) == 1
 
 
@@ -432,7 +450,8 @@ def test_another_cases_record_is_not_found(store, admin, name, tenant):
     session = bound(store)
 
     allow(admin, name, session.case_id)
-    arguments = arguments_for(name, session.case_id, evidence, hypothesis)
+    challenge = a_challenge(theirs, other, hypothesis)
+    arguments = arguments_for(name, session.case_id, evidence, hypothesis, challenge_id=challenge)
     assert refused(session, name, **arguments) == "not_found"
     assert used(admin, session.case_id) == 0
 
@@ -473,7 +492,8 @@ def test_every_call_says_which_agent(store, admin, name, role):
     hypothesis = a_hypothesis(store, session.case_id)
     allow(admin, name, session.case_id)
     test_id = a_test(store, session.case_id)
-    arguments = arguments_for(name, session.case_id, evidence, hypothesis, test_id)
+    challenge = a_challenge(store, session.case_id, hypothesis)
+    arguments = arguments_for(name, session.case_id, evidence, hypothesis, test_id, challenge)
     if role is not None:
         arguments = arguments | {"agent_role": role}
 

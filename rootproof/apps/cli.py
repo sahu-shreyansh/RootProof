@@ -52,6 +52,8 @@ def _parser() -> argparse.ArgumentParser:
     setting = changes.add_parser("set", help="switch bug flags on for test runs")
     setting.add_argument("--flag", action="append", required=True)
     changes.add_parser("clear", help="nothing switched on")
+    report = commands.add_parser("report", help="print a finished case's report, as JSON")
+    report.add_argument("case_id")
     commands.add_parser("migrate", help="create or update Rootproof's own database")
     commands.add_parser("fingerprint", help="print a digest of each part that a reset puts back")
     journey = commands.add_parser("journey", help="run a journey; it resets the environment first")
@@ -163,6 +165,12 @@ def _cases(args: argparse.Namespace) -> int:
                 return 2
             store.set_scenario(sorted(set(flags)), [])
             print("scenario set" if flags else "scenario cleared")  # never which
+        elif args.command == "report":
+            written = store.report(args.case_id)
+            if written is None:
+                print("rootproof: no report for that case", file=sys.stderr)
+                return 1
+            print(json.dumps(written, indent=2))
         elif args.action == "new":
             print(store.create_case("cli", args.text, args.claimed_id, args.reporter))
         else:
@@ -184,7 +192,7 @@ def main(argv: list[str] | None = None) -> int:
         return _journeys(args)
     if args.command == "migrate":
         return _migrate()
-    if args.command in ("mcp", "case", "scenario"):
+    if args.command in ("mcp", "case", "scenario", "report"):
         return _cases(args)
     environment = ShopLabEnvironment()
     try:

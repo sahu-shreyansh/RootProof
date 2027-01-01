@@ -120,7 +120,14 @@ class Gate:
         if case_id is None:
             raise Refused("not_bound", NOT_BOUND)
         context = CaseContext(
-            self.store, case_id, self.testbed, report, self.mask, self.observe, self.code
+            self.store,
+            case_id,
+            self.testbed,
+            report,
+            self.mask,
+            self.observe,
+            self.code,
+            role=given.get("agent_role"),
         )
         with tool.hold(context) if tool.hold else nullcontext() as held:
             # The case is locked from the first check to the count, so that two calls can't
