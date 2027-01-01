@@ -41,14 +41,14 @@ the skill and the four agents that would do it for you are not built yet.**
 - The four agents and the skill that runs them.
 - Complaint intake, a "Report a problem" button and exploring the shop beyond the scripted
   journeys.
-- Engineering reports, a dashboard and reviews.
+- A readable report page, the dashboard and reviews. Today `rootproof report` prints JSON.
 - A benchmark, Codex support and packaging.
 - Release testing, production alerts and support tickets (versions 2 to 4).
 
 ## How it works
 
-This is the [design](docs/design/v1.md). **The agents and the cause check are designed but not
-built.**
+This is the [design](docs/design/v1.md). The server's side is built, the cause check included.
+**The four agents and the skill that runs them are designed but not built.**
 
 Four agents run inside your own Claude Code or Codex and share one case and one budget:
 

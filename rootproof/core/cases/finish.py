@@ -8,7 +8,15 @@ from collections.abc import Mapping
 from typing import Any
 
 from rootproof.connectors.case_store import LockedCase
-from rootproof.core.cases.base import CaseContext, Refused, Tool, check_open, filled, text
+from rootproof.core.cases.base import (
+    ERROR_CODES,
+    CaseContext,
+    Refused,
+    Tool,
+    check_open,
+    filled,
+    text,
+)
 from rootproof.core.cases.findings import refresh, work_out
 
 _CHALLENGEABLE = ("open", "supported", "verified")
@@ -101,7 +109,10 @@ def _finish(case: CaseContext, args: Mapping[str, Any]) -> tuple[dict, str | Non
         findings, unsettled = _settle(locked, locked.status == "reporting")
         _needs_missing(findings, args)
         outcome, environment = outcome_of(findings)
-        report = _report(locked, args, findings, unsettled, outcome, environment)
+        went_through = locked.roles(refused_with=ERROR_CODES)
+        report = _report(
+            locked, args, findings, unsettled, outcome, environment, went_through, case.role
+        )
         locked.set_findings(findings)
         report_id = locked.finish(outcome, environment, report)
     return {"report_id": report_id, "outcome": outcome, "environment": environment}, report_id
@@ -114,6 +125,8 @@ def _report(
     unsettled: set[str],
     outcome: str,
     environment: str | None,
+    case_roles: list[str],
+    role: str,
 ) -> dict[str, Any]:
     named = _named(findings)
     causes: dict[str, list] = {
@@ -147,7 +160,8 @@ def _report(
         | {"agent_words": {"objections": c["objections"], "answer": c["answer"]}}
         for c in case.challenges()
     ]
-    roles = case.roles()
+    # Only calls that went through, this one included.
+    roles = sorted(set(case_roles) | {role})
     # A lead that falls back to doing every job is still one agent.
     several = bool(set(roles) - {"lead", "single"})
     return {
@@ -158,7 +172,7 @@ def _report(
         "evidence": case.evidence_links(),
         **{f"{group}_causes": held for group, held in causes.items()},
         "challenges": challenges,
-        "agents": {"took_part": "several" if several else "one", "roles_reported": roles},
+        "agents": {"took_part": "several" if several else "single", "roles_reported": roles},
         "agent_words": {k: args.get(k) for k in ("summary", "steps", "suggested_fix", "missing")},
     }
 

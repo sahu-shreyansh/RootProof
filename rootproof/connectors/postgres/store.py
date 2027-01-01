@@ -129,12 +129,13 @@ class _Locked:
             (self._store.mask(answer), evidence_ids, *self._case, challenge_id),
         )
 
-    def roles(self) -> list[str]:
-        """The roles that agents reported on their calls."""
+    def roles(self, refused_with: tuple[str, ...]) -> list[str]:
+        """The roles that agents reported on calls that went through."""
         rows = self._conn.execute(
             "SELECT DISTINCT agent_role FROM events WHERE tenant_id = %s AND case_id = %s"
-            " AND agent_role IS NOT NULL ORDER BY agent_role",
-            self._case,
+            " AND agent_role IS NOT NULL AND NOT coalesce(output_ref = ANY(%s), false)"
+            " ORDER BY agent_role",
+            (*self._case, list(refused_with)),
         ).fetchall()
         return [row["agent_role"] for row in rows]
 

@@ -445,13 +445,18 @@ def test_the_report_holds_what_the_design_lists(store, admin):
         "objections": "nothing shows the answer was lost",
         "answer": "the log line shows it",
     }
-    assert written["agents"] == {"took_part": "one", "roles_reported": ["lead"]}
+    assert written["agents"] == {"took_part": "single", "roles_reported": ["lead"]}
     assert written["agent_words"] == REPORT | {"missing": None}
 
 
 @pytest.mark.parametrize(
     ("roles", "took_part"),
-    [(["skeptic"], "several"), (["single"], "one"), (["lead"], "one"), (["evidence"], "several")],
+    [
+        (["skeptic"], "several"),
+        (["single"], "single"),
+        (["lead"], "single"),
+        (["evidence"], "several"),
+    ],
 )
 def test_the_report_says_whether_one_agent_or_several_took_part(store, admin, roles, took_part):
     case = Case(store)
@@ -466,6 +471,18 @@ def test_the_report_says_whether_one_agent_or_several_took_part(store, admin, ro
         "took_part": took_part,
         "roles_reported": sorted({"lead", *roles}),
     }
+
+
+def test_a_refused_call_does_not_count_as_taking_part(store, admin):
+    case = Case(store)
+    settle(case)
+    given = {"agent_role": "skeptic", "hypothesis_id": case.hypothesis_id, "objections": " "}
+    ok, _ = case.gate.call("challenge_record", given)
+    assert not ok
+
+    finish(case)
+
+    assert report(admin)["agents"] == {"took_part": "single", "roles_reported": ["lead"]}
 
 
 def test_the_agents_text_in_a_report_is_masked(store, admin):

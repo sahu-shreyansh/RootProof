@@ -38,7 +38,8 @@ class LockedCase(Protocol):
     def answer_challenge(self, challenge_id: str, answer: str, evidence_ids: list[str]) -> None:
         """Only one with no answer yet."""
 
-    def roles(self) -> list[str]: ...
+    def roles(self, refused_with: tuple[str, ...]) -> list[str]:
+        """The roles on calls that did not end with one of these."""
 
     def evidence_links(self) -> list[dict[str, Any]]: ...
 

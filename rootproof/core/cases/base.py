@@ -13,6 +13,19 @@ if TYPE_CHECKING:
     from rootproof.core.cases.observe import Observability
 
 ROLES = ("lead", "evidence", "reproducer", "skeptic", "single")
+# Every code a refused or failed call ends with. An event keeps it as the call's output.
+ERROR_CODES = (
+    "not_bound",
+    "stopped",
+    "wrong_state",
+    "budget_exhausted",
+    "challenge_required",
+    "invalid",
+    "not_found",
+    "out_of_scope",
+    "unavailable",
+    "internal",
+)
 
 
 class Refused(Exception):
