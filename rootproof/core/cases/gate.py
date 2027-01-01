@@ -8,13 +8,15 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import asdict
+from contextlib import nullcontext
+from dataclasses import asdict, replace
 from typing import Any
 
 from jsonschema import Draft202012Validator
 
 from rootproof.connectors.case_store import CaseStore, LockedCase
 from rootproof.connectors.code import Code
+from rootproof.core.cases import verify
 from rootproof.core.cases.limits import Limits
 from rootproof.core.cases.observe import Observability
 from rootproof.core.cases.tools import ROLES, TOOLS, CaseContext, Refused, Tool
@@ -117,20 +119,23 @@ class Gate:
         case_id = self.case_id
         if case_id is None:
             raise Refused("not_bound", NOT_BOUND)
-        # The case is locked from the first check to the count, so that two calls can't both
-        # take the last of the budget. It is let go before the tool runs.
-        with self.store.locked(case_id) as case:
-            refused = self._check(tool, case, arguments, given)
-            if refused is None and not case.spent:
-                case.count()
-                if tool.browser_step:
-                    case.count_step()
-        if refused:
-            raise refused  # outside the block, so a move to reporting is kept
         context = CaseContext(
             self.store, case_id, self.testbed, report, self.mask, self.observe, self.code
         )
-        return tool.handler(context, self.mask(arguments))
+        with tool.hold(context) if tool.hold else nullcontext() as held:
+            # The case is locked from the first check to the count, so that two calls can't
+            # both take the last of the budget. It is let go before the tool runs.
+            with self.store.locked(case_id) as case:
+                refused = self._check(tool, case, arguments, given)
+                if refused is None and tool.hold and held is None:
+                    refused = Refused("invalid", tool.busy)
+                if refused is None and not case.spent:
+                    case.count()
+                    if tool.browser_step:
+                        case.count_step()
+            if refused:
+                raise refused  # outside the block, so a move to reporting is kept
+            return tool.handler(replace(context, held=held), self.mask(arguments))
 
     def _check(self, tool: Tool, case: LockedCase, arguments: dict, given: dict) -> Refused | None:
         if case.status == "stopped":
@@ -155,6 +160,8 @@ class Gate:
             return refused
         if tool.validate and (why := tool.validate(self.testbed, self.mask(arguments))):
             return Refused("invalid", why)
+        if tool.precheck and (refused := tool.precheck(case, self.mask(arguments))):
+            return refused
         return None
 
     def _bind(self, tool: Tool, arguments: dict, given: dict) -> tuple[dict, str | None]:
@@ -173,6 +180,8 @@ class Gate:
                 raise Refused("stopped", "the case is stopped", case_id=case_id)
             self.store.start_budget(case_id, asdict(self.limits))
             self.case_id = case_id
+        if status == "verifying":
+            verify.recover(self.store, case_id)
         return tool.handler(CaseContext(self.store, case_id), self.mask(arguments))
 
 

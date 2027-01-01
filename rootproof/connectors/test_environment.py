@@ -1,5 +1,6 @@
 """What Rootproof needs from the environment it runs tests in. Adapters implement it."""
 
+from collections.abc import Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Protocol
@@ -51,3 +52,11 @@ class Environment(Protocol):
 
     def fingerprint(self) -> dict[str, str]:
         """A digest of each part that a reset puts back."""
+
+
+class CauseSwitches(Protocol):
+    """The server's way to take a suspected cause away. An agent never sees it."""
+
+    def without(self, suspect: Mapping[str, str], scenario: Scenario) -> Scenario | None:
+        """``scenario`` with the suspect's cause off: the same if it is off already, and None
+        if nothing here switches that suspect. It never switches anything on."""

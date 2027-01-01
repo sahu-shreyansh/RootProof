@@ -61,11 +61,13 @@ and `shoplab/bugs/` holds a ground-truth record for `B001` to `B005`.
 
 ## Next, in order
 
-1. The MCP server, in five pull requests. Three are done: the server, the checks on every call,
+1. The MCP server, in five pull requests. Four are done: the server, the checks on every call,
    masking and the case and evidence tools; reproducing (journeys, hypotheses, findings and
-   `rootproof scenario`); and telemetry and code (`traces_query`, `logs_query`, `release_at`,
-   `repo_locate`). Left: verify (with recovery of a case left in `verifying` by a server that
-   died), and finish with the challenge rule.
+   `rootproof scenario`); telemetry and code (`traces_query`, `logs_query`, `release_at`,
+   `repo_locate`); and `cause_verify`, with recovery of a case left in `verifying`. Left: finish
+   with the challenge rule.
+   `cause_verify` switches only the planted flags: a suspect that is a stopped service ends in
+   `could_not_test`, because a reset does not stop services yet.
    `repo_locate` reads this repository with flag branches visible, and passes on no commit
    message. The generated copy, due before the week 4 benchmark, replaces both.
    `rootproof reset`, the five journeys, their assertions (`make journeys`) and the Rootproof

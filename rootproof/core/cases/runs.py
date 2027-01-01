@@ -3,10 +3,11 @@
 from collections.abc import Mapping
 from typing import Any
 
+from rootproof.connectors.case_store import CaseStore, LockedCase
 from rootproof.core.cases.base import CaseContext, Refused, Tool, check_not_stopped, text
 from rootproof.core.cases.findings import refresh
 from rootproof.core.reproduce.assertions import AMOUNT_FAILURES, SETTINGS, STATUSES, Assertion
-from rootproof.core.reproduce.runner import Journey, run_journey
+from rootproof.core.reproduce.runner import Journey, Result, run_journey
 from rootproof.core.reproduce.testbed import Testbed
 
 # Said in place of the environment's own words, which can tell what the scenario holds.
@@ -74,9 +75,16 @@ def _run(case: CaseContext, args: Mapping[str, Any]) -> tuple[dict, str | None]:
         report=case.report,
     )
     store.add_waited(case.case_id, result.waited_s)
-    # Its requests are kept as a test run's even when nothing else is, or they would later pass
-    # for the reporter's own.
-    requests = [
+    try:
+        return _record(case, args, result)
+    except Refused:
+        save_discarded(store, case.case_id, result)
+        raise
+
+
+def requests_of(result: Result) -> list[dict[str, Any]]:
+    """A run's requests, as they are kept so that they never pass for the reporter's own."""
+    return [
         {
             "request_id": r["request_id"],
             "user_id": result.params.get("account"),
@@ -86,40 +94,49 @@ def _run(case: CaseContext, args: Mapping[str, Any]) -> tuple[dict, str | None]:
         for r in result.requests
         if r["request_id"]
     ]
-    try:
-        return _record(case, args, result, requests)
-    except Refused:
-        store.add_requests(case.case_id, [r | {"run_id": "discarded"} for r in requests])
-        raise
 
 
-def _record(case: CaseContext, args: Mapping[str, Any], result, requests) -> tuple[dict, str]:
+def save_discarded(store: CaseStore, case_id: str, result: Result) -> None:
+    """For a run that keeps nothing else: its requests are still a test run's."""
+    store.add_requests(case_id, [r | {"run_id": "discarded"} for r in requests_of(result)])
+
+
+def record_run(
+    locked: LockedCase, test: Mapping[str, Any], result: Result, extra: Mapping[str, Any]
+) -> str:
+    """Save one run of a saved test as evidence."""
+    submitted = [r for r in result.requests if r["submitted_order"]]
+    return locked.add_run(
+        summary=f"{result.journey} on {result.params['device']}: {result.result}",
+        content={
+            "test_id": test["id"],
+            "journey": result.journey,
+            "params": result.params,
+            "result": result.result,
+            "reason": result.reason,
+            "order_id": result.order_id,
+            "readings": result.readings,
+            "requests": result.requests,
+            **extra,
+        },
+        app_version=result.app_version,
+        environment=result.environment,
+        fixture=result.params.get("account") or "no account",
+        assertion=test["assertion"],
+        request_id=submitted[0]["request_id"] if submitted else None,
+    )
+
+
+def _record(case: CaseContext, args: Mapping[str, Any], result: Result) -> tuple[dict, str]:
     journey, store = case.testbed.journeys[args["journey"]], case.store
     with store.locked(case.case_id) as locked:
         check_not_stopped(locked.status)
         if result.environment is None:  # nothing was run, so there is nothing to keep
             return {"result": "error", "reason": NOT_SET_UP}, "error"
         test_id = locked.save_test(journey.name, result.params, args["assertion"])
-        submitted = [r for r in result.requests if r["submitted_order"]]
-        run_id = locked.add_run(
-            summary=f"{journey.name} on {result.params['device']}: {result.result}",
-            content={
-                "test_id": test_id,
-                "journey": journey.name,
-                "params": result.params,
-                "result": result.result,
-                "reason": result.reason,
-                "order_id": result.order_id,
-                "readings": result.readings,
-                "requests": result.requests,
-            },
-            app_version=result.app_version,
-            environment=result.environment,
-            fixture=result.params.get("account") or "no account",
-            assertion=args["assertion"],
-            request_id=submitted[0]["request_id"] if submitted else None,
-        )
-        locked.add_requests([r | {"run_id": run_id} for r in requests])
+        test = {"id": test_id, "assertion": args["assertion"]}
+        run_id = record_run(locked, test, result, {})
+        locked.add_requests([r | {"run_id": run_id} for r in requests_of(result)])
         refresh(locked)
     return {
         "test_id": test_id,

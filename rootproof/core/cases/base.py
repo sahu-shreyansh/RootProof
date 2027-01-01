@@ -1,10 +1,11 @@
 """What a tool is made of. Only the gate runs a handler, and only it makes a ``CaseContext``."""
 
 from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from rootproof.connectors.case_store import CaseStore
+from rootproof.connectors.case_store import CaseStore, LockedCase
 from rootproof.connectors.code import Code
 from rootproof.core.reproduce.testbed import Testbed
 
@@ -33,6 +34,7 @@ class CaseContext:
     mask: Callable[[Any], Any] = lambda value: value
     observe: "Observability | None" = None
     code: Code | None = None
+    held: Any = None  # what the tool's ``hold`` gave
 
 
 # A handler returns what the agent sees, and what the event records as the output.
@@ -54,6 +56,12 @@ class Tool:
     target: Callable[[CaseStore, Mapping[str, Any]], str] | None = None
     # What the schema can't say. Returns why not, before anything is counted.
     validate: Callable[[Testbed | None, Mapping[str, Any]], str | None] | None = None
+    # What only the case can say. Why the call may not go ahead, before anything is counted.
+    precheck: Callable[[LockedCase, Mapping[str, Any]], "Refused | None"] | None = None
+    # Something only one call may have at a time, held until the handler ends. A call that
+    # gets None is refused with ``busy``, and nothing is counted.
+    hold: Callable[[CaseContext], AbstractContextManager[Any]] | None = None
+    busy: str = ""
 
     @property
     def schema(self) -> dict[str, Any]:
@@ -78,4 +86,4 @@ def filled(description: str, limit: int = 2000) -> dict[str, Any]:
 def check_not_stopped(status: str) -> None:
     """The kill switch may have been used since the gate let the call in."""
     if status == "stopped":
-        raise Refused("stopped", "the case was stopped, and nothing was recorded")
+        raise Refused("stopped", "the case was stopped: nothing more is recorded")

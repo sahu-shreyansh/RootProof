@@ -14,6 +14,7 @@ from rootproof.connectors.git_code import ShopLabCode
 from rootproof.connectors.playwright_browser import PlaywrightBrowser
 from rootproof.connectors.postgres.store import PostgresCaseStore
 from rootproof.connectors.shoplab_environment import ShopLabEnvironment
+from rootproof.connectors.shoplab_switches import ShopLabSwitches
 from rootproof.connectors.tempo_loki import TempoLoki
 from rootproof.connectors.test_environment import EnvironmentFailure
 from rootproof.core.cases.gate import Gate
@@ -142,12 +143,16 @@ def _cases(args: argparse.Namespace) -> int:
         if args.command == "mcp":
             from rootproof.tools.server import serve  # the MCP library is only needed here
 
-            testbed = Testbed(JOURNEYS, ShopLabEnvironment(), PlaywrightBrowser())
+            here = Path(__file__).parents[2]
+            repository = Path(os.environ.get("ROOTPROOF_REPO") or here)
+            switches = ShopLabSwitches(repository / "shoplab/bugs")
+            testbed = Testbed(
+                JOURNEYS, ShopLabEnvironment(), PlaywrightBrowser(), switches=switches
+            )
             observe = Observability(
                 TempoLoki(), wait_s=float(os.environ.get("ROOTPROOF_TRACE_WAIT_S") or 10)
             )
-            here = Path(__file__).parents[2]
-            code = ShopLabCode(Path(os.environ.get("ROOTPROOF_REPO") or here))
+            code = ShopLabCode(repository)
             limits = Limits.from_env(os.environ)
             gate = Gate(store, mask, limits, testbed=testbed, observe=observe, code=code)
             serve(gate)
