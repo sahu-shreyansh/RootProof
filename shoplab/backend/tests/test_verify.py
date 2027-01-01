@@ -257,7 +257,11 @@ def test_a_stop_with_the_cause_off_still_puts_the_scenario_back(store, admin):
     case.shop.script = list("fpf")
     case.shop.finished = 0
 
-    assert refused(case.gate, "cause_verify", **case.args()) == "stopped"
+    ok, result = case.gate.call("cause_verify", {"agent_role": "lead"} | case.args())
+
+    assert (ok, result["code"]) == (False, "stopped")
+    assert "nothing was recorded" not in result["message"]  # the first run is kept
+    assert "nothing more" in result["message"]
     assert case.shop.finished == 1  # the second run was cut short, and there was no third
     assert case.shop.environment.scenarios == [ON, OFF, ON]
     assert status(admin, case.case_id) == "stopped"
@@ -502,7 +506,7 @@ def test_a_case_left_verifying_goes_back_when_opened(store, admin):
 
     assert opened["workflow_status"] == "investigating"
     assert opened["budget_left"]["verify_attempts"] == 2
-    assert case.shop.environment.scenarios == [ON]  # put back, as it may have died switched off
+    assert case.shop.environment.scenarios == []  # the next run's reset puts the shop back
 
 
 def test_a_verification_running_elsewhere_is_left_alone(store, admin):
@@ -564,7 +568,7 @@ def test_after_the_server_is_killed_the_case_can_be_opened_again(store, admin):
 
     assert opened["workflow_status"] == "investigating"
     assert opened["budget_left"]["verify_attempts"] == 2
-    assert case.shop.environment.scenarios[-1] == ON
+    assert case.shop.environment.scenarios == []
 
 
 # Budget, evidence and findings
@@ -663,3 +667,51 @@ def test_each_bugs_suspect_takes_that_flag_off_and_no_other(bug, file, function)
 )
 def test_only_an_exact_target_finds_a_switch(suspect):
     assert ShopLabSwitches(ROOT / "shoplab/bugs").without(suspect, EVERY) is None
+
+
+class Slow(FakeEnvironment):
+    """A shop whose turn is a while coming, so the case is still investigating."""
+
+    def __init__(self):
+        super().__init__()
+        self.asked, self.give = threading.Event(), threading.Event()
+
+    @contextmanager
+    def run(self, wait_s=180):
+        self.asked.set()
+        self.give.wait(30)
+        yield self
+
+
+def test_calls_refused_because_one_is_running_use_no_tool_call(store, admin):
+    case = Case(store)
+    case.shop.environment = Slow()
+    sessions = [case.session() for _ in range(4)]
+    for one in sessions:
+        call(one, "case_open", case_id=case.case_id)
+    before = used(admin, case.case_id)
+    case.shop.script, answers = list("fpf"), []
+    first = threading.Thread(
+        target=lambda: answers.append(call(sessions[0], "cause_verify", **case.args()))
+    )
+    first.start()
+    assert case.shop.environment.asked.wait(30)
+
+    others = []
+    late = [
+        threading.Thread(
+            target=lambda one=one: others.append(refused(one, "cause_verify", **case.args()))
+        )
+        for one in sessions[1:]
+    ]
+    for thread in late:
+        thread.start()
+    time.sleep(0.5)
+    case.shop.environment.give.set()
+    for thread in [first, *late]:
+        thread.join()
+
+    assert answers[0]["result"] == "verified"
+    assert set(others) <= {"invalid", "wrong_state"} and len(others) == 3
+    assert used(admin, case.case_id) == before + 1
+    assert attempts(admin, case.case_id) == 1

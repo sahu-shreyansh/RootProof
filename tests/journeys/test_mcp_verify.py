@@ -39,6 +39,9 @@ async def verify(store, scenario: list[str], bug: str, suspect: dict) -> tuple[d
     case_id = store.create_case("cli", "It broke")
     store.set_scenario([], [])
     known = record(bug)
+    assertion = known["assertion"]
+    if "within_s" in assertion:  # the shop gives up on a payment well before 60 s
+        assertion = assertion | {"within_s": 30}
     seen: list[str] = []
     async with Client(server()) as client:
         await investigate(client, case_id, seen)
@@ -48,7 +51,7 @@ async def verify(store, scenario: list[str], bug: str, suspect: dict) -> tuple[d
             seen,
             journey=known["trigger"]["journey"],
             params=known["trigger"]["params"],
-            assertion=known["assertion"],
+            assertion=assertion,
         )
         cause = await ask(
             client,
@@ -94,12 +97,12 @@ def test_a_wrong_suspect_is_ruled_out_without_switching_anything_on(store):
     other = record("B003")["root_cause"]
     suspect = {"file": other["file"], "function": other["function"]}
 
-    run, answer, case = asyncio.run(verify(store, ["B001"], "B001", suspect))
+    run, answer, case = asyncio.run(verify(store, ["B004"], "B004", suspect))
 
     assert run["result"] == "fail", run
     assert (answer["result"], answer["results"]) == ("ruled_out", ["fail", "fail"]), answer
     assert case["findings"]["staging"]["cause"] == "none"
-    assert flags_on() == {"B001"}
+    assert flags_on() == {"B004"}
 
 
 def test_with_the_flag_off_there_is_nothing_to_verify(store):

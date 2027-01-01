@@ -7,10 +7,10 @@ case's scenario does not have on, and the scenario is put back however the runs 
 import logging
 import time
 from collections.abc import Mapping
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from typing import Any
 
-from rootproof.connectors.case_store import LockedCase
+from rootproof.connectors.case_store import CaseStore, LockedCase
 from rootproof.connectors.test_environment import EnvironmentFailure, Scenario
 from rootproof.core.cases.base import CaseContext, Refused, Tool, check_not_stopped, text
 from rootproof.core.cases.findings import refresh
@@ -19,7 +19,6 @@ from rootproof.core.reproduce.assertions import Assertion
 from rootproof.core.reproduce.runner import run_journey
 
 METHODS = ("switch", "candidate_fix")
-_RECOVERY_WAIT_S = 10
 
 log = logging.getLogger("rootproof.verify")
 
@@ -66,18 +65,19 @@ class _Held:
         yield self.turn
 
 
+def _hold(case: CaseContext):
+    return case.store.verification(case.case_id)
+
+
 def _verify(case: CaseContext, args: Mapping[str, Any]) -> tuple[dict, str | None]:
     store, testbed = case.store, case.testbed
-    with store.verification(case.case_id) as alive:
-        if alive is None:
-            raise Refused("invalid", "another verification is running: try again when it ends")
-        try:
-            asked = time.monotonic()
-            with testbed.environment.run(wait_s=testbed.wait_s) as turn:
-                store.add_waited(case.case_id, time.monotonic() - asked)
-                return _attempt(case, args, turn, alive)
-        except EnvironmentFailure:
-            raise Refused("unavailable", NOT_SET_UP) from None
+    try:
+        asked = time.monotonic()
+        with testbed.environment.run(wait_s=testbed.wait_s) as turn:
+            store.add_waited(case.case_id, time.monotonic() - asked)
+            return _attempt(case, args, turn, case.held)
+    except EnvironmentFailure:
+        raise Refused("unavailable", NOT_SET_UP) from None
 
 
 def _attempt(case: CaseContext, args: Mapping[str, Any], turn, alive) -> tuple[dict, str]:
@@ -203,24 +203,19 @@ def _conclude(case: CaseContext, tested: Mapping, test, result: str, runs: list)
         refresh(locked)
 
 
-def recover(case: CaseContext) -> None:
+def recover(store: CaseStore, case_id: str) -> None:
     """Take a case out of ``verifying`` if the server that was verifying it has died.
 
-    The attempt stays used. A verification that is still running is left alone.
+    The attempt stays used. A verification that is still running is left alone. The shop is
+    not reset here: the dead server's run lock outlasts an early reopen, and the next run
+    starts from a reset anyway.
     """
-    store, testbed = case.store, case.testbed
-    with store.abandoned(case.case_id) as nobody_has_it:
+    with store.abandoned(case_id) as nobody_has_it:
         if not nobody_has_it:
             return
-        with store.locked(case.case_id) as locked:
-            if locked.status != "verifying":
-                return
-            locked.move("investigating")
-        if testbed:
-            # It may have died with the cause switched off. A run in progress resets anyway.
-            environment = testbed.environment
-            with suppress(EnvironmentFailure), environment.run(wait_s=_RECOVERY_WAIT_S) as turn:
-                turn.reset(store.scenario(case.case_id))
+        with store.locked(case_id) as locked:
+            if locked.status == "verifying":
+                locked.move("investigating")
 
 
 TOOLS = (
@@ -238,5 +233,7 @@ TOOLS = (
         states=frozenset({"investigating"}),
         owns={"hypothesis_id": "hypothesis", "test_id": "test"},
         precheck=_why_not,
+        hold=_hold,
+        busy="another verification is running: try again when it ends",
     ),
 )

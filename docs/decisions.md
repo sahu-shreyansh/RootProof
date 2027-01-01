@@ -88,3 +88,4 @@ One line each, newest last.
 | 2026-12-31 | Where nothing switches the suspect, `cause_verify` makes no run and answers `could_not_test`. | Runs could decide nothing. |
 | 2026-12-31 | One verification at a time and a dead server's case are told by PostgreSQL advisory locks. | The database lets them go when the server dies, with no timeout to guess. |
 | 2026-12-31 | A verified finding is kept on its hypothesis, in `verification`. | Findings are worked out again at every change and need something to work from. |
+| 2027-01-01 | Reopening a case left in `verifying` does not reset the shop; the next run's reset does. | A dead server's run lock outlasts an early reopen, so that reset waited and restored nothing. |
