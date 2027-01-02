@@ -662,11 +662,30 @@ def test_each_bugs_suspect_takes_that_flag_off_and_no_other(bug, file, function)
         {"file": "./shoplab/backend/shoplab/api/orders.py", "function": "checkout"},
         {"file": "shoplab/backend/shoplab/api/cart.py", "function": "checkout"},
         {"file": "shoplab/backend/shoplab/api/cart.py", "function": "view_cart"},
-        {"service": "worker"},
+        {"service": "payments"},
+        {"service": "Worker"},
+        {"service": "shoplab-api"},
     ],
 )
 def test_only_an_exact_target_finds_a_switch(suspect):
     assert ShopLabSwitches(ROOT / "shoplab/bugs").without(suspect, EVERY) is None
+
+
+@pytest.mark.parametrize("name", ["worker", "shoplab-worker", "orders-worker", "orders worker"])
+def test_a_stopped_services_suspect_starts_that_service_and_changes_no_flag(name):
+    switches = ShopLabSwitches(ROOT / "shoplab/bugs")
+    down = Scenario(EVERY.flags, frozenset({"worker"}))
+
+    assert switches.without({"service": name}, down) == EVERY
+    # Running already: the same scenario, so that it is never stopped to see what happens.
+    assert switches.without({"service": name}, EVERY) == EVERY
+
+
+def test_a_flags_suspect_leaves_a_stopped_service_stopped():
+    suspect = {"file": "shoplab/backend/shoplab/api/orders.py", "function": "checkout"}
+    down = Scenario(frozenset(), frozenset({"worker"}))
+
+    assert ShopLabSwitches(ROOT / "shoplab/bugs").without(suspect, down) == down
 
 
 class Slow(FakeEnvironment):

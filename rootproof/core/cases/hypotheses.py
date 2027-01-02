@@ -23,7 +23,7 @@ _INPUTS = {
     "statement": filled("The possible cause"),
     "suspect": {
         "anyOf": [_object(file=_NAME, function=_NAME), _object(service=_NAME)],
-        "description": "{file, function} or {service}",
+        "description": "{file, function}, or {service} by the name its telemetry gives it",
     },
     "evidence_ids": {"type": "array", "maxItems": 50, "items": text("Evidence on this case", 100)},
     "alternatives": {

@@ -20,6 +20,7 @@ from rootproof.connectors.test_environment import (
 )
 
 URL = os.environ.get("SHOPLAB_CONTROL_URL") or "http://localhost:8002"
+STOPPABLE = ("worker",)  # the services that a scenario can stop
 
 
 class _Run:

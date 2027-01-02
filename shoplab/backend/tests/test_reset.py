@@ -1,6 +1,7 @@
 """The control service's reset: what goes back, what stops it, and what it leaves alone."""
 
 import os
+import re
 import subprocess
 import sys
 import time
@@ -130,10 +131,139 @@ def test_reset_needs_the_run_lock():
     assert fingerprint() == before
 
 
-def test_reset_refuses_to_stop_services_yet():
+# Stopping a service. The keeper is the real one, running the real worker.
+
+
+@contextmanager
+def keeper(module: str = "shoplab.worker.main"):
+    process = subprocess.Popen(
+        [sys.executable, "-m", "shoplab.flags.keeper", "worker", module],
+        env=os.environ | {"PYTHONPATH": str(TESTS)},
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    try:
+        yield process
+    finally:
+        process.terminate()
+        process.wait(20)
+
+
+def until(true, what: str, seconds: float = 15) -> None:
+    deadline = time.monotonic() + seconds
+    while not true():
+        assert time.monotonic() < deadline, what
+        time.sleep(0.05)
+
+
+def state() -> str | None:
+    return control.store().get(control.state_key("worker"))
+
+
+def workers() -> list[str]:
+    return orders_queue().connection.keys("shoplab:worker:alive:*")
+
+
+def order() -> str:
+    """Pay for an order, which then waits for the worker."""
+    client = TestClient(api_app)
+    sign_in(client, "asha@shoplab.test")
+    client.put("/cart/items/p_mug", json={"quantity": 1})
+    details = {"shipping_name": "Asha", "shipping_address": "12 Lake Road, Pune"}
+    return client.post("/orders", json=details).json()["id"]
+
+
+def status(order_id: str) -> str:
+    with db.transaction() as conn:
+        found = conn.execute("SELECT status FROM orders WHERE id = %s", (order_id,)).fetchone()
+    return found["status"]
+
+
+def test_a_reset_stops_the_scenarios_service_and_the_end_of_the_run_starts_it():
+    with keeper() as process:
+        until(lambda: state() == "running", "the worker did not start")
+        token = lock()
+        assert reset(token, stopped=["worker"]).status_code == 200
+        assert workers() == []  # the real one, not only what is said of it
+        left = order()
+        time.sleep(1)
+        assert status(left) == "pending"
+
+        late = order()  # just before the end, when the keeper may not have seen it yet
+        flags_client.delete(f"/run-lock/{token}")
+        new = order()  # at once: the worker is not back yet, but will do this one
+        until(lambda: status(new) == "confirmed", "the worker takes no jobs")
+        # Nothing picks up the old one late, which would show that the worker was only away.
+        assert (status(left), status(late)) == ("pending", "pending")
+    # Nobody can tell from what it printed that it was away.
+    assert not re.search("stop|keep|terminat|shut", process.stdout.read(), re.IGNORECASE)
+
+
+def test_a_service_comes_back_when_the_run_that_stopped_it_dies(monkeypatch):
+    monkeypatch.setattr(control, "LOCK_TTL_S", 2.0)
+    with keeper():
+        until(lambda: state() == "running", "the worker did not start")
+        token = lock()
+        assert reset(token, stopped=["worker"]).status_code == 200
+        # It expires even if the run dies before it first renews the lock.
+        assert 0 < control.store().pttl(control.stop_key("worker")) <= 2000
+        for _ in range(6):  # longer than the lock lives, so renewing it keeps the service stopped
+            time.sleep(0.5)
+            assert flags_client.put(f"/run-lock/{token}").status_code == 204
+        assert (state(), workers()) == ("stopped", [])
+        left = order()
+        time.sleep(1)
+        # Nobody releases the lock.
+        until(lambda: state() == "running" and workers(), "the worker did not come back", 10)
+        new = order()
+        until(lambda: status(new) == "confirmed", "the worker takes no jobs")
+        assert status(left) == "pending"
+
+
+def test_a_job_that_comes_once_the_stop_is_gone_is_never_dropped():
+    order()
+    control.drop_jobs("worker")
+    assert orders_queue().count == 1
+    control.store().set(control.stop_key("worker"), "a run")
+    control.drop_jobs("worker")
+    assert orders_queue().count == 0
+
+
+def test_the_next_reset_of_the_same_run_starts_the_service_before_it_returns():
+    with keeper():
+        until(lambda: state() == "running", "the worker did not start")
+        token = lock()
+        for _ in range(2):
+            assert reset(token, stopped=["worker"]).status_code == 200
+            assert (state(), workers()) == ("stopped", [])
+            assert reset(token).status_code == 200
+            assert state() == "running" and len(workers()) == 1
+
+
+def test_a_stop_is_part_of_the_fingerprint():
+    with keeper():
+        until(lambda: state() == "running", "the worker did not start")
+        token = lock()
+        reset(token)
+        before = fingerprint()
+        reset(token, stopped=["worker"])
+        after = fingerprint()
+    assert {part for part in before if before[part] != after[part]} == {"services"}
+
+
+def test_a_service_that_ends_by_itself_ends_its_container():
+    with keeper("no_such_service") as process:
+        assert process.wait(15) != 0
+
+
+@pytest.mark.parametrize(("service", "code"), [("payments", 422), ("worker", 503)])
+def test_a_service_that_cannot_be_stopped_is_refused_before_anything_changes(service, code):
     dirty()
     before = fingerprint()
-    assert reset(stopped=["worker"]).status_code == 422
+    response = reset(stopped=[service])  # and no keeper is running
+    assert response.status_code == code
+    assert service not in response.text
     assert fingerprint() == before
 
 

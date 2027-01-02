@@ -1,7 +1,7 @@
-"""ShopLab's cause switches: the bug flags, and the suspects that find each one.
+"""ShopLab's cause switches, and the suspects that find each one: the bug flags, whose cause is on
+while the flag is on, and the services, whose cause is on while the service is stopped.
 
-The bug records hold the answers, so only the server reads them. Services that can be stopped
-have no switch yet, because a reset does not stop any.
+The bug records hold the answers, so only the server reads them.
 """
 
 from collections.abc import Mapping
@@ -17,12 +17,15 @@ class ShopLabSwitches:
         self.records = records
 
     def without(self, suspect: Mapping[str, str], scenario: Scenario) -> Scenario | None:
-        flags = set()
+        flags, services = set(), set()
         for path in sorted(self.records.glob("*.yaml")):
             record = yaml.safe_load(path.read_text(encoding="utf-8"))
             # Exactly one of the listed targets: a caller of the function, say, finds nothing.
-            if record["kind"] == "flag" and dict(suspect) in record["switch"]["targets"]:
-                flags.add(record["switch"]["flag"])
-        if not flags:
+            if dict(suspect) in record["switch"]["targets"]:
+                if record["kind"] == "flag":
+                    flags.add(record["switch"]["flag"])
+                else:
+                    services.add(record["switch"]["service"])
+        if not flags and not services:
             return None
-        return Scenario(scenario.flags - flags, scenario.stopped)  # never adds one
+        return Scenario(scenario.flags - flags, scenario.stopped - services)  # never adds one

@@ -84,7 +84,9 @@ services:
 
   worker:
     <<: *backend
-    command: python -m shoplab.worker.main
+    # The keeper runs the worker, and lets a test run's scenario stop it.
+    command: python -m shoplab.flags.keeper worker shoplab.worker.main
+    init: true
     environment: *env
     depends_on:
       redis: { condition: service_healthy }

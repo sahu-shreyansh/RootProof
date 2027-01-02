@@ -21,20 +21,30 @@ from rq import suspension
 
 from shoplab.common import db, seed, settings
 from shoplab.common.queue import worker_is_alive
+from shoplab.flags.keeper import drop_jobs, queue_keys, state_key, stop_key
 from shoplab.flags.registry import FLAGS
 
 LOCK_KEY = "shoplab:control:lock"
 LOCK_TTL_S = 30.0
 # How long a reset waits for the job a worker is running.
 JOB_WAIT_S = 30.0
-# What RQ keeps of jobs. Its records of the workers themselves are left alone.
-QUEUE_KEYS = ("job", "results", "executions", "queue", "wip", "finished", "failed", "deferred",
-              "scheduled", "canceled")  # fmt: skip
+# How long a reset waits for a service to stop or start.
+SERVICE_WAIT_S = 30.0
+# What a scenario can stop: the services that run under keeper.py.
+SERVICES = ("worker",)
 
-_RENEW = """if redis.call('get', KEYS[1]) == ARGV[1]
-then return redis.call('pexpire', KEYS[1], ARGV[2]) else return 0 end"""
-_RELEASE = """if redis.call('get', KEYS[1]) == ARGV[1]
-then return redis.call('del', KEYS[1]) else return 0 end"""
+# The lock comes first, then the stops that the run holding it has made. They live and go together,
+# so a service is never left stopped by a run that has ended, or by one whose server died.
+_RENEW = """if redis.call('get', KEYS[1]) ~= ARGV[1] then return 0 end
+for _, key in ipairs(KEYS) do
+    if redis.call('get', key) == ARGV[1] then redis.call('pexpire', key, ARGV[2]) end
+end
+return 1"""
+_RELEASE = """if redis.call('get', KEYS[1]) ~= ARGV[1] then return 0 end
+for _, key in ipairs(KEYS) do
+    if redis.call('get', key) == ARGV[1] then redis.call('del', key) end
+end
+return 1"""
 
 log = logging.getLogger("shoplab.control")
 router = APIRouter()
@@ -75,8 +85,13 @@ def _payments() -> httpx.Client:
     return httpx.Client(base_url=settings.PAYMENTS_URL, timeout=5)
 
 
+def _held_keys() -> list[str]:
+    return [LOCK_KEY, *map(stop_key, SERVICES)]
+
+
 def _renew(token: str) -> bool:
-    return bool(store().eval(_RENEW, 1, LOCK_KEY, token, int(LOCK_TTL_S * 1000)))
+    keys = _held_keys()
+    return bool(store().eval(_RENEW, len(keys), *keys, token, int(LOCK_TTL_S * 1000)))
 
 
 @router.post("/run-lock", status_code=201)
@@ -95,11 +110,11 @@ def renew_lock(token: str) -> None:
 
 @router.delete("/run-lock/{token}", status_code=204)
 def release_lock(token: str) -> None:
-    store().eval(_RELEASE, 1, LOCK_KEY, token)
-
-
-def _queue_keys() -> list[str]:
-    return sorted(key for kind in QUEUE_KEYS for key in store().scan_iter(f"rq:{kind}:*"))
+    for service in SERVICES:
+        if store().get(stop_key(service)) == token:
+            drop_jobs(service)  # before the service is back, and before anyone can order again
+    keys = _held_keys()
+    store().eval(_RELEASE, len(keys), *keys, token)
 
 
 def _running_jobs() -> list[str]:
@@ -128,6 +143,26 @@ def _wait_for_jobs(token: str) -> None:
             time.sleep(0.5)
 
 
+def _set_services(token: str, stopped: list[str]) -> None:
+    """Stop these and start the others, and wait until it is so."""
+    for service in SERVICES:
+        if service in stopped:
+            store().set(stop_key(service), token, px=int(LOCK_TTL_S * 1000))
+        else:
+            store().delete(stop_key(service))
+    deadline = time.monotonic() + SERVICE_WAIT_S
+    for service in SERVICES:
+        wanted = "stopped" if service in stopped else "running"
+        # None: no keeper runs it here, so there is nothing to wait for.
+        while (state := store().get(state_key(service))) not in (wanted, None):
+            if time.monotonic() > deadline:
+                raise ResetFailed(f"a service was not {wanted} within {SERVICE_WAIT_S:.0f} s")
+            _renew(token)
+            time.sleep(0.1)
+        if state is None and service in stopped:
+            raise ResetFailed("a service can't be stopped here")
+
+
 def _tables(conn) -> list[str]:
     rows = conn.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY 1")
     return [row["tablename"] for row in rows.fetchall()]
@@ -145,24 +180,27 @@ def _restore_database() -> None:
 def reset(request: Reset) -> Done:
     if not _renew(request.token):
         raise HTTPException(409, "this run does not hold the lock")
-    if request.scenario.stopped:
-        raise HTTPException(422, "stopping services isn't possible yet")
-    flags = request.scenario.flags
+    flags, stopped = request.scenario.flags, request.scenario.stopped
+    if not set(stopped) <= set(SERVICES):
+        raise HTTPException(422, "the scenario names a service that can't be stopped")
     if not all(flag in FLAGS and FLAGS[flag].planted for flag in flags):
         # Not which one: the message reaches the result of a run.
         raise HTTPException(422, "the scenario names a flag that can't be switched on")
     try:
         _payments().get("/config/charges").raise_for_status()  # fail before changing anything
+        if not all(store().exists(state_key(service)) for service in stopped):
+            raise ResetFailed("a service can't be stopped here")
         # The expiry lets workers carry on even if this process dies before resuming them.
         suspension.suspend(store(), ttl=int(JOB_WAIT_S) + 90)
         try:
             _wait_for_jobs(request.token)
             _restore_database()
-            if keys := _queue_keys():
+            if keys := queue_keys():
                 store().delete(*keys)
             store().delete(_flags_key())
             if flags:
                 store().sadd(_flags_key(), *flags)
+            _set_services(request.token, stopped)
             _payments().post("/config/reset").raise_for_status()
             _payments().delete("/config/charges").raise_for_status()
             if "payment" in request.model_fields_set:
@@ -201,7 +239,8 @@ def fingerprint() -> dict[str, str]:
                WHERE schemaname = 'public' ORDER BY 1"""
         ).fetchall()
     parts["counters"] = _digest(counters)
-    parts["queue"] = _digest([_queue_keys(), bool(store().exists(suspension.WORKERS_SUSPENDED))])
+    parts["queue"] = _digest([queue_keys(), bool(store().exists(suspension.WORKERS_SUSPENDED))])
+    parts["services"] = _digest([s for s in SERVICES if store().exists(stop_key(s))])
     parts["flags"] = _digest(sorted(store().smembers(_flags_key())))
     config = _payments().get("/config").raise_for_status().json()
     charges = _payments().get("/config/charges").raise_for_status().json()

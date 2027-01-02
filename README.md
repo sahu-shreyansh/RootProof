@@ -131,9 +131,8 @@ runs `rootproof mcp` must be allowed to use `docker`.
 
 `journey_run` and `cause_verify` reset the shop, so anything done in it by hand is lost.
 `journey_run` can take over a minute, and `cause_verify`, which makes up to three runs, a few
-minutes. A case has three verifications. It finds what can be switched in `shoplab/bugs/`, under
-`ROOTPROOF_REPO` if that is set; so far only the planted bugs have a switch, not stopped
-services.
+minutes. A case has three verifications. It finds what can be switched, planted bugs and the
+orders worker, in `shoplab/bugs/`, under `ROOTPROOF_REPO` if that is set.
 
 `case_finish` ends a case. Read its report with
 `uv run rootproof report <case_id>` (with `ROOTPROOF_DATABASE_URL` set as below). The `case_ask`
@@ -211,7 +210,7 @@ data and every flag is switched off. It never touches Rootproof's database.
 | `make smoke` | On the running stack: buy something, make a payment fail, check the trace and logs | Adds an order; switches flags off |
 | `make e2e` | Browser tests against the running stack | Adds accounts and orders; changes flags and payment settings |
 | `make reset-check` | Check that two resets give identical data | **Erases shop data** |
-| `make journeys` | Journey tests, then all five journeys on both screen sizes. Takes about 14 minutes in GitHub Actions, and about 20 on a WSL2 laptop | **Erases shop data** |
+| `make journeys` | Journey tests, then all five journeys on both screen sizes. Takes about 23 minutes in GitHub Actions, and longer on a WSL2 laptop | **Erases shop data** |
 
 `make smoke`, `make e2e` and `make journeys` need `make up` first. Run one of them at a time.
 
@@ -225,7 +224,7 @@ Prefix each with `uv run`.
 | `rootproof mcp` | Serve the tools to one agent session. The agent host starts it | Kept |
 | `rootproof report <case_id>` | Print a finished case's report | Kept |
 | `rootproof case new` | Create a case for a complaint and print its ID | Kept |
-| `rootproof scenario set --flag <id>` or `scenario clear` | Choose which planted bugs new cases have in their test runs | Kept |
+| `rootproof scenario set --flag <id> --stop worker` or `scenario clear` | Choose which planted bugs new cases have in their test runs, and whether the orders worker is down in them. Give either or both | Kept |
 | `rootproof case stop <id>` or `--all` | Stop cases: no tool works on a stopped case | Kept |
 | `rootproof reset` | Put the shop's data back to the start | **Erases shop data** |
 | `rootproof fingerprint` | Print a digest of each part that a reset puts back | Kept |
