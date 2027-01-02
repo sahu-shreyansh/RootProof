@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "rootproof": {
+      "command": "uv",
+      "args": ["run", "--directory", "${CLAUDE_PLUGIN_ROOT}/../..", "rootproof", "mcp"],
+      "env": {
+        "ROOTPROOF_DATABASE_URL": "${ROOTPROOF_DATABASE_URL}",
+        "ROOTPROOF_TENANT": "${ROOTPROOF_TENANT:-local}"
+      }
+    }
+  }
+}

@@ -146,6 +146,12 @@ class _Locked:
             self._case,
         ).fetchall()
 
+    def agent(self) -> dict[str, str | None]:
+        return self._conn.execute(
+            "SELECT skill_version, agent_host, model FROM cases WHERE tenant_id = %s AND id = %s",
+            self._case,
+        ).fetchone()
+
     def finish(self, outcome: str, environment: str | None, report: dict[str, Any]) -> str:
         """Save the report and hand the case to a reviewer."""
         report_id = self._conn.execute(
@@ -329,6 +335,21 @@ class PostgresCaseStore:
                 " 'started_at', clock_timestamp(), 'waited_s', 0)"
                 " WHERE tenant_id = %s AND id = %s AND budget IS NULL",
                 (Jsonb(limits), self.tenant, case_id),
+            )
+
+    def record_agent(
+        self,
+        case_id: str,
+        skill_version: str | None,
+        agent_host: str | None,
+        model: str | None,
+    ) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE cases SET skill_version = COALESCE(%s, skill_version),"
+                " agent_host = COALESCE(%s, agent_host), model = COALESCE(%s, model)"
+                " WHERE tenant_id = %s AND id = %s AND outcome IS NULL",
+                (skill_version, self.mask(agent_host), self.mask(model), self.tenant, case_id),
             )
 
     @contextmanager

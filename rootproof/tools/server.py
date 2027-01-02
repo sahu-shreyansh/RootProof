@@ -11,6 +11,7 @@ from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 
 from rootproof.core.cases.gate import Gate
+from rootproof.core.masking import clean
 
 
 def build(gate: Gate) -> Server:
@@ -24,6 +25,8 @@ def build(gate: Gate) -> Server:
 
     async def call_tool(context, params) -> types.CallToolResult:
         steps = 0
+        if (client := context.session.client_params) and (host := client.client_info):
+            gate.agent_host = clean(f"{host.name}/{host.version}")[:100]
 
         def report(step: str) -> None:
             nonlocal steps

@@ -172,7 +172,11 @@ def _report(
         "evidence": case.evidence_links(),
         **{f"{group}_causes": held for group, held in causes.items()},
         "challenges": challenges,
-        "agents": {"took_part": "several" if several else "single", "roles_reported": roles},
+        "agents": {
+            "took_part": "several" if several else "single",
+            "roles_reported": roles,
+            **case.agent(),
+        },
         "agent_words": {k: args.get(k) for k in ("summary", "steps", "suggested_fix", "missing")},
     }
 

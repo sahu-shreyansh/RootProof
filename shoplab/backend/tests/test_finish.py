@@ -36,6 +36,7 @@ REPORT = {
     "steps": ["Add a product", "Pay, and let the payment time out"],
     "suggested_fix": "Mark the order as failed.",
 }
+UNSAID = {"skill_version": None, "agent_host": None, "model": None}  # what the agents run on
 PASSES = {
     "journey": "checkout",
     "params": {"payment": "succeed"},
@@ -445,7 +446,7 @@ def test_the_report_holds_what_the_design_lists(store, admin):
         "objections": "nothing shows the answer was lost",
         "answer": "the log line shows it",
     }
-    assert written["agents"] == {"took_part": "single", "roles_reported": ["lead"]}
+    assert written["agents"] == {"took_part": "single", "roles_reported": ["lead"]} | UNSAID
     assert written["agent_words"] == REPORT | {"missing": None}
 
 
@@ -467,10 +468,14 @@ def test_the_report_says_whether_one_agent_or_several_took_part(store, admin, ro
 
     finish(case)
 
-    assert report(admin)["agents"] == {
-        "took_part": took_part,
-        "roles_reported": sorted({"lead", *roles}),
-    }
+    assert (
+        report(admin)["agents"]
+        == {
+            "took_part": took_part,
+            "roles_reported": sorted({"lead", *roles}),
+        }
+        | UNSAID
+    )
 
 
 def test_a_refused_call_does_not_count_as_taking_part(store, admin):
@@ -482,7 +487,7 @@ def test_a_refused_call_does_not_count_as_taking_part(store, admin):
 
     finish(case)
 
-    assert report(admin)["agents"] == {"took_part": "single", "roles_reported": ["lead"]}
+    assert report(admin)["agents"] == {"took_part": "single", "roles_reported": ["lead"]} | UNSAID
 
 
 def test_the_agents_text_in_a_report_is_masked(store, admin):

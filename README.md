@@ -10,8 +10,8 @@ Rootproof supplies the tools and keeps the evidence. It makes no AI calls of its
 
 ## Status
 
-Early development. **An agent can take a complaint to a finished report with these tools, but
-the skill and the four agents that would do it for you are not built yet.**
+Early development. **In Claude Code, `/rootproof:investigate` takes a complaint to a finished report
+with four agents, on the demo shop.** It is not packaged for installing yet.
 
 **Works today**
 
@@ -33,12 +33,14 @@ the skill and the four agents that would do it for you are not built yet.**
   reporter's requests, with personal data masked.
 - Verifying a cause: the server runs a test that failed with the suspected cause on, off and on
   again, and only fail, pass, fail verifies it. The agent never sees or sets a switch.
+- The Claude Code plugin: a skill for the lead investigator, and an evidence agent, a reproducer and
+  a skeptic that it starts. Without subagents, one agent does every job. Each case keeps the skill's
+  version, the host and the model.
 - Finishing a case: a cause has to be challenged and every challenge answered, the server works
   out the outcome, and the report is saved for a person to read.
 
 **Planned, not built**
 
-- The four agents and the skill that runs them.
 - Complaint intake, a "Report a problem" button and exploring the shop beyond the scripted
   journeys.
 - A readable report page, the dashboard and reviews. Today `rootproof report` prints JSON.
@@ -47,8 +49,7 @@ the skill and the four agents that would do it for you are not built yet.**
 
 ## How it works
 
-This is the [design](docs/design/v1.md). The server's side is built, the cause check included.
-**The four agents and the skill that runs them are designed but not built.**
+This is the [design](docs/design/v1.md). It works in Claude Code. Codex is not supported yet.
 
 Four agents run inside your own Claude Code or Codex and share one case and one budget:
 
@@ -107,13 +108,34 @@ curl -X POST localhost:8001/config/reset
 
 ## Connect an agent
 
-`make up` first. Then, from the repository:
+`make up` first. Then start Claude Code with the plugin, from the repository:
+
+```sh
+export ROOTPROOF_DATABASE_URL=postgresql://rootproof_app:rootproof-app-local@localhost:5433/rootproof
+claude --plugin-dir plugins/claude-code
+```
+
+and give it a complaint, or the ID of a case:
+
+```
+/rootproof:investigate My order still says pending. I paid an hour ago.
+```
+
+It takes several minutes and resets the shop. The lead runs in your session and starts the other
+three agents, one at a time. To do it with one agent, add `--disallowedTools Agent`: the report then
+says `single`. The plugin brings Rootproof's server with it. For the tools alone, without the skill:
 
 ```sh
 claude mcp add rootproof \
   --env ROOTPROOF_DATABASE_URL=postgresql://rootproof_app:rootproof-app-local@localhost:5433/rootproof \
   --transport stdio -- uv run --directory "$PWD" rootproof mcp
 ```
+
+`scripts/agent_runs.py` runs the real agents on a planted case, in a new session in an empty folder,
+and appends what came of it to a file. It uses your Claude plan. In
+[42 development runs](docs/results/agent-runs-0.1.0.md) on the planted bugs every cause was found, by
+four agents and by one. Planted bugs are easier to spot than real ones, so this is no measure of how it
+would do on yours.
 
 The tools are:
 
