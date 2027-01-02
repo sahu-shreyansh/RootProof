@@ -132,7 +132,10 @@ claude mcp add rootproof \
 ```
 
 `scripts/agent_runs.py` runs the real agents on a planted case, in a new session in an empty folder,
-and appends what came of it to a file. It uses your Claude plan.
+and appends what came of it to a file. It uses your Claude plan. In
+[42 development runs](docs/results/agent-runs-0.1.0.md) on the planted bugs every cause was found, by
+four agents and by one. Planted bugs are easier to spot than real ones, so this is no measure of how it
+would do on yours.
 
 The tools are:
 

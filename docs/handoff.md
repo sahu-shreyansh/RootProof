@@ -88,6 +88,11 @@ and `shoplab/bugs/` holds a ground-truth record for `B001` to `B005`.
    the skill version, host and model on each case. `test_plugin.py` and `test_agents.py` check them
    without a model; `scripts/agent_runs.py` runs the real ones. Raise the version in `plugin.json`
    and in the skill with every change to either, since results of two versions can't be mixed.
+   42 real runs on version 0.1.0 were all right, with four agents and with one:
+   [results and why they say little about real bugs](results/agent-runs-0.1.0.md). Next: the generated
+   copy of the code, so that a planted bug's correct path is not beside it, and harder cases, without
+   which four agents can't be compared with one. With the next skill version, tell the evidence agent
+   to stop sooner when a complaint gives it nothing to look up.
    Codex is week 4. Not built: `case_ask` and the `browser_*` tools, so no agent file lists them.
 
 Notes on the frontend:
