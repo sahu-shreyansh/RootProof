@@ -41,6 +41,9 @@ class LockedCase(Protocol):
     def roles(self, refused_with: tuple[str, ...]) -> list[str]:
         """The roles on calls that did not end with one of these."""
 
+    def agent(self) -> dict[str, str | None]:
+        """What ``record_agent`` kept: ``skill_version``, ``agent_host`` and ``model``."""
+
     def evidence_links(self) -> list[dict[str, Any]]: ...
 
     def finish(self, outcome: str, environment: str | None, report: dict[str, Any]) -> str:
@@ -95,6 +98,16 @@ class CaseStore(Protocol):
 
     def start_budget(self, case_id: str, limits: dict[str, float]) -> None:
         """Start the clock, unless it has already started."""
+
+    def record_agent(
+        self,
+        case_id: str,
+        skill_version: str | None,
+        agent_host: str | None,
+        model: str | None,
+    ) -> None:
+        """What the agents run on. None leaves what was said before, and a finished case keeps
+        what it has."""
 
     def locked(self, case_id: str) -> AbstractContextManager[LockedCase]: ...
 

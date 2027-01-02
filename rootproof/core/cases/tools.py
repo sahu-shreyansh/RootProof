@@ -8,7 +8,7 @@ from typing import Any
 
 from rootproof.connectors.case_store import CaseStore
 from rootproof.core.cases import finish, hypotheses, locate, observe, runs, verify
-from rootproof.core.cases.base import ROLES, CaseContext, Refused, Tool, filled, text
+from rootproof.core.cases.base import AGENT, ROLES, CaseContext, Refused, Tool, filled, text
 
 __all__ = ["ROLES", "TOOLS", "CaseContext", "Refused", "Tool"]
 
@@ -64,6 +64,7 @@ TOOLS = {
                     "maxItems": 20,
                     "items": text("An ID the complaint mentions", 100),
                 },
+                **AGENT,
             },
             required=("text",),
             target=_new_case,
@@ -72,7 +73,7 @@ TOOLS = {
             "case_open",
             "Bind this session to an existing case and read it. Call it again after not_bound.",
             _case_view,
-            inputs={"case_id": text("The case's ID", 100)},
+            inputs={"case_id": text("The case's ID", 100), **AGENT},
             required=("case_id",),
             target=lambda store, args: args["case_id"],
         ),

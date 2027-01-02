@@ -101,3 +101,7 @@ One line each, newest last.
 | 2027-01-02 | A scenario's stopped service is a mark in Redis that lives as long as the run lock, and a keeper in the service's container acts on it. Rootproof does not stop the container. | A server that is killed can't start a container again, and the lock already runs out by itself. |
 | 2027-01-02 | Jobs queued while a service was stopped are dropped when it returns. | Done late, they would show in the run's trace, and a worker that is down never does them. |
 | 2027-01-02 | The stopped worker has a bug file of its own, `S001`, whose targets are the names the service goes by: in the stack, in its telemetry and in the documents. | The design lists targets for flags only. An agent knows a service by any of those names. |
+| 2027-01-02 | The lead passes the skill's version and its model when it opens a case. The server reads the host from the connection. | The host names itself to the server, but nothing tells a server which skill or model is calling. |
+| 2027-01-02 | The skill turns off shell, file and web tools in the user's session while it works. | The lead reads text that customers wrote, and a repository on the same machine could hold the answer. |
+| 2027-01-02 | The plugin runs the server from the repository it is in. | Installing it from anywhere else is the packaging work of week 5. |
+| 2027-01-02 | Each run of `scripts/agent_runs.py` has a tenant of its own, an empty folder and no servers but Rootproof's. | So that no run sees another's data, the answers, or the accounts connected to the user's Claude. |

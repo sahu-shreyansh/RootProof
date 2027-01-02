@@ -82,6 +82,13 @@ and `shoplab/bugs/` holds a ground-truth record for `B001` to `B005`.
    a reset that applies it, and a `{service}` suspect in `cause_verify`.
    `tests/journeys/test_services.py` tells it apart from the payment timeout on the real stack.
    After pulling, `make up` rebuilds the worker, which now runs under a keeper.
+4. The four agents are built for Claude Code, in `plugins/claude-code/`
+   ([design](design/v1.md#the-claude-code-plugin), [how to run it](../README.md#connect-an-agent)):
+   the lead's skill, the evidence agent, the reproducer and the skeptic, the one-agent fallback, and
+   the skill version, host and model on each case. `test_plugin.py` and `test_agents.py` check them
+   without a model; `scripts/agent_runs.py` runs the real ones. Raise the version in `plugin.json`
+   and in the skill with every change to either, since results of two versions can't be mixed.
+   Codex is week 4. Not built: `case_ask` and the `browser_*` tools, so no agent file lists them.
 
 Notes on the frontend:
 

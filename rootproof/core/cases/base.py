@@ -97,6 +97,18 @@ def filled(description: str, limit: int = 2000) -> dict[str, Any]:
     return text(description, limit) | {"pattern": "\\S"}
 
 
+# What the agents run on. Only recorded, so that results can be told apart.
+AGENT = {
+    "skill_version": {
+        "type": "string",
+        "maxLength": 20,
+        "pattern": r"^\d+\.\d+\.\d+$",
+        "description": "The version of the skill you follow, if any",
+    },
+    "model": text("The ID of the model you are", 100),
+}
+
+
 def check_open(status: str) -> None:
     """The case may have been stopped or finished since the gate let the call in."""
     if status == "stopped":

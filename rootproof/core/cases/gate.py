@@ -17,6 +17,7 @@ from jsonschema import Draft202012Validator
 from rootproof.connectors.case_store import CaseStore, LockedCase
 from rootproof.connectors.code import Code
 from rootproof.core.cases import verify
+from rootproof.core.cases.base import AGENT
 from rootproof.core.cases.limits import Limits
 from rootproof.core.cases.observe import Observability
 from rootproof.core.cases.tools import ROLES, TOOLS, CaseContext, Refused, Tool
@@ -50,6 +51,7 @@ class Gate:
         self.store, self.mask, self.limits, self.tools = store, mask, limits, tools
         self.testbed, self.observe, self.code = testbed, observe, code
         self.case_id: str | None = None
+        self.agent_host: str | None = None  # the program the agents run in, from its handshake
         self._binding = threading.Lock()
 
     def call(
@@ -186,6 +188,8 @@ class Gate:
             if status == "stopped":
                 raise Refused("stopped", "the case is stopped", case_id=case_id)
             self.store.start_budget(case_id, asdict(self.limits))
+            told = self.mask({name: arguments.get(name) for name in AGENT})
+            self.store.record_agent(case_id, agent_host=self.agent_host, **told)
             self.case_id = case_id
         if status == "verifying":
             verify.recover(self.store, case_id)
