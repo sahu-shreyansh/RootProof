@@ -200,9 +200,11 @@ def main() -> int:
         kept = args.transcripts / f"{args.case}-{args.mode}-{case_id}.jsonl"
         kept.write_text("\n".join(map(json.dumps, messages)))
     result = result_of(args.case, args.mode, case_id, messages)
-    if not result["tool_calls"]:
-        # The session never reached the case, so this says nothing about the agents.
-        print(f"broken: {args.case} {args.mode}: the case was never opened", file=sys.stderr)
+    lost = any(m.get("terminal_reason") == "api_error" for m in of_type(messages, "result"))
+    if lost or not result["tool_calls"]:
+        # The session lost the model, or never reached the case: it says nothing about the agents.
+        why = "the connection to the model was lost" if lost else "the case was never opened"
+        print(f"broken: {args.case} {args.mode}: {why}", file=sys.stderr)
         return 3
     line = {"at": began.isoformat(timespec="seconds"), "seconds": seconds} | result
     with args.out.open("a") as out:
