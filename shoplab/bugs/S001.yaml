@@ -1,0 +1,18 @@
+id: S001
+kind: service
+title: 'The orders worker is down'
+trigger:
+  journey: checkout
+  params: {payment: succeed}
+visible_failure: 'The payment goes through, but the order stays Pending'
+assertion: {check: order_status, expect: confirmed, fails_when: pending, within_s: 60}
+root_cause:
+  service: worker
+switch:
+  service: worker
+  targets:
+    - {service: worker}
+    - {service: shoplab-worker}
+    - {service: orders-worker}
+    - {service: orders worker}
+correct_fix: 'Start the orders worker again, and alert when a queued order is not picked up. No code is at fault.'

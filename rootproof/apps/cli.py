@@ -13,7 +13,7 @@ from rootproof.connectors.case_store import StoreFailure
 from rootproof.connectors.git_code import ShopLabCode
 from rootproof.connectors.playwright_browser import PlaywrightBrowser
 from rootproof.connectors.postgres.store import PostgresCaseStore
-from rootproof.connectors.shoplab_environment import ShopLabEnvironment
+from rootproof.connectors.shoplab_environment import STOPPABLE, ShopLabEnvironment
 from rootproof.connectors.shoplab_switches import ShopLabSwitches
 from rootproof.connectors.tempo_loki import TempoLoki
 from rootproof.connectors.test_environment import EnvironmentFailure
@@ -49,9 +49,10 @@ def _parser() -> argparse.ArgumentParser:
         "scenario", help="set up the failing situation that new cases copy"
     )
     changes = scenario.add_subparsers(dest="action", required=True)
-    setting = changes.add_parser("set", help="switch bug flags on for test runs")
-    setting.add_argument("--flag", action="append", required=True)
-    changes.add_parser("clear", help="nothing switched on")
+    setting = changes.add_parser("set", help="what is broken while a test runs")
+    setting.add_argument("--flag", action="append", help="a bug flag to switch on")
+    setting.add_argument("--stop", action="append", help="a service to stop, such as worker")
+    changes.add_parser("clear", help="nothing switched on or stopped")
     report = commands.add_parser("report", help="print a finished case's report, as JSON")
     report.add_argument("case_id")
     commands.add_parser("migrate", help="create or update Rootproof's own database")
@@ -160,11 +161,18 @@ def _cases(args: argparse.Namespace) -> int:
             serve(gate)
         elif args.command == "scenario":
             flags = getattr(args, "flag", None) or []
+            stopped = getattr(args, "stop", None) or []
+            if args.action == "set" and not flags and not stopped:
+                print("rootproof: give a --flag or a --stop", file=sys.stderr)
+                return 2
             if not all(re.fullmatch(r"B\d{3}", flag) for flag in flags):
                 print("rootproof: a flag is B and three digits", file=sys.stderr)
                 return 2
-            store.set_scenario(sorted(set(flags)), [])
-            print("scenario set" if flags else "scenario cleared")  # never which
+            if not set(stopped) <= set(STOPPABLE):
+                print(f"rootproof: can stop only {', '.join(STOPPABLE)}", file=sys.stderr)
+                return 2
+            store.set_scenario(sorted(set(flags)), sorted(set(stopped)))
+            print("scenario set" if flags or stopped else "scenario cleared")  # never which
         elif args.command == "report":
             written = store.report(args.case_id)
             if written is None:

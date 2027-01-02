@@ -371,11 +371,19 @@ def test_the_command_sets_the_scenario_without_saying_it(store, admin, monkeypat
     assert cli.main(["scenario", "clear"]) == 0
     store.create_case("cli", "two")
     assert cli.main(["scenario", "set", "--flag", "oops"]) == 2
-
+    assert cli.main(["scenario", "set", "--flag", "B999", "--stop", "oops"]) == 2
+    assert cli.main(["scenario", "set"]) == 2
+    store.create_case("cli", "three")
+    assert cli.main(["scenario", "set", "--stop", "worker"]) == 0
     printed = capsys.readouterr()
-    assert not any(word in printed.out + printed.err for word in ("B999", "B998", "oops"))
+    assert printed.out == "scenario set\nscenario cleared\nscenario set\n"
+    store.create_case("cli", "four")
+
+    assert not any(word in printed.err for word in ("B999", "B998", "oops"))
     copied = "SELECT scenario ->> 'flags' FROM cases ORDER BY created_at"
-    assert column(admin, copied) == ['["B998", "B999"]', "[]"]
+    assert column(admin, copied) == ['["B998", "B999"]', "[]", "[]", "[]"]
+    copied = "SELECT scenario ->> 'stopped' FROM cases ORDER BY created_at"
+    assert column(admin, copied) == ["[]", "[]", "[]", '["worker"]']
 
 
 # The browser step budget

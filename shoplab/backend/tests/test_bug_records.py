@@ -1,4 +1,4 @@
-"""Each planted flag bug has one record in shoplab/bugs/, and what it points at is really there."""
+"""Each planted bug has one record in shoplab/bugs/, and what it points at is really there."""
 
 import ast
 import copy
@@ -8,7 +8,10 @@ from pathlib import Path
 
 import pytest
 import yaml
+from shoplab.flags.control import SERVICES
 from shoplab.flags.registry import FLAGS
+
+from rootproof.connectors.shoplab_environment import STOPPABLE
 
 ROOT = Path(__file__).parents[3]
 # B000 checks the wiring and is not a bug.
@@ -99,7 +102,30 @@ def check(record: dict) -> None:
 
 
 def test_every_planted_bug_has_a_record():
-    assert sorted(path.stem for path in (ROOT / "shoplab/bugs").glob("*.yaml")) == BUGS
+    assert sorted(path.stem for path in (ROOT / "shoplab/bugs").glob("B*.yaml")) == BUGS
+
+
+def test_the_record_of_the_stopped_service():
+    assert [path.stem for path in (ROOT / "shoplab/bugs").glob("S*.yaml")] == ["S001"]
+    record = load("S001")
+    assert set(record) == FIELDS["record"] and all(record.values())
+    assert (record["id"], record["kind"]) == ("S001", "service")
+    required, optional = ASSERTIONS[record["assertion"]["check"]]
+    assert required <= set(record["assertion"]) <= required | optional
+
+    service = record["switch"]["service"]
+    assert SERVICES == STOPPABLE == (service,)
+    assert record["root_cause"] == {"service": service}
+    compose = yaml.safe_load((ROOT / "shoplab/compose.yaml").read_text())["services"][service]
+    assert compose["command"] == "python -m shoplab.flags.keeper worker shoplab.worker.main"
+    # What the stack calls it, and what its telemetry does.
+    named = re.search(r'telemetry\.setup\("(.+?)"\)', body_of_worker())[1]
+    assert [{"service": service}, {"service": named}] == record["switch"]["targets"][:2]
+    assert all(set(target) == {"service"} for target in record["switch"]["targets"])
+
+
+def body_of_worker() -> str:
+    return (ROOT / "shoplab/backend/shoplab/worker/main.py").read_text()
 
 
 @pytest.mark.parametrize("bug", BUGS)

@@ -68,20 +68,20 @@ and `shoplab/bugs/` holds a ground-truth record for `B001` to `B005`.
    and `case_finish`, with `rootproof report`. Not built from the design: `case_ask` and the
    `browser_*` tools, both later work. Run `rootproof migrate` (or `make up`) after
    pulling.
-   `cause_verify` switches only the planted flags: a suspect that is a stopped service ends in
-   `could_not_test`, because a reset does not stop services yet.
+   `cause_verify` switches the planted flags and the orders worker.
    `repo_locate` reads this repository with flag branches visible, and passes on no commit
    message. The generated copy, due before the week 4 benchmark, replaces both.
    `rootproof reset`, the five journeys, their assertions (`make journeys`) and the Rootproof
-   tables (`rootproof migrate`) are done. A reset applies a scenario's flags, not stopped
-   services, and `rootproof scenario set --stop` is not built yet.
+   tables (`rootproof migrate`) are done.
    `case new --screenshot` is in the design but not built yet.
 2. The "Short-lived Docker worker" row is done: each browser run has containers of its own that
    reach only the shop's pages ([design](design/v1.md#the-browsers-containers)). It needs Docker
    28.0. `tests/journeys/test_isolation.py` and `test_containers.py` check it on real containers.
    For packaging (week 5): a server shipped as a Docker image would need the Docker socket.
-3. The second cause, the orders worker being down, in a pull request of its own: a reset that
-   stops services, `rootproof scenario set --stop`, and a `{service}` suspect in `cause_verify`.
+3. The second cause, the orders worker being down, is done: `rootproof scenario set --stop worker`,
+   a reset that applies it, and a `{service}` suspect in `cause_verify`.
+   `tests/journeys/test_services.py` tells it apart from the payment timeout on the real stack.
+   After pulling, `make up` rebuilds the worker, which now runs under a keeper.
 
 Notes on the frontend:
 

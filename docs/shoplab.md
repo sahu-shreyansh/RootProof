@@ -89,8 +89,13 @@ shows on the running stack that two resets give identical ones.
   of a worker that died is discarded. The queue is resumed whether or not the reset works.
 - **Limit:** a request still running from a run that was killed can write after a reset.
 - **Payment outcome.** A reset can also set how the payment provider answers.
-- **Scenario.** A reset switches on the scenario's flags, and refuses one that is unknown or not
-  planted before changing anything. It can't stop services yet.
+- **Scenario.** A reset switches on the scenario's flags and stops its services, and refuses one
+  that is unknown, not planted or can't be stopped before changing anything.
+- **Stopped services.** So far only the orders worker can be stopped. A keeper
+  ([`keeper.py`](../shoplab/backend/shoplab/flags/keeper.py)) runs the worker in its container and
+  ends it while a run has it stopped. The stop lasts only as long as the run lock: the worker is
+  back a few seconds after the run ends, or about 30 s after its server died. Jobs left from
+  while it was stopped are dropped, so an order that stayed pending stays so.
 - **Server side only.** No browser calls the reset or the lock.
 
 ## Journeys
@@ -102,14 +107,15 @@ result is `pass`, `fail` or `error`, with the order ID and every `X-Request-ID` 
 
 An assertion (`--assert`, in the form in [`docs/design/v1.md`](design/v1.md)) is checked at a fixed
 point in the journey, before the journey's own checks, and the run stops there. `fail` means the
-named failure was seen. For example, with the worker stopped:
+named failure was seen. For example, this fails when nothing confirms a paid order:
 
 ```bash
 uv run rootproof journey checkout --assert \
   '{"check": "order_status", "expect": "confirmed", "fails_when": "pending", "within_s": 20}'
 ```
 
-`make journeys` also runs the five records in [`bugs/`](../shoplab/bugs/), with each flag off and on.
+`make journeys` also runs the five flag records in [`bugs/`](../shoplab/bugs/), with each flag off
+and on, and the stopped worker (`S001`).
 
 `make journeys` runs them all on both screen sizes, each run in a browser container of its own
 that reaches only the shop's pages. For one of them, with the stack up:
