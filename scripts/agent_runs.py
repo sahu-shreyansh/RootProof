@@ -83,6 +83,8 @@ def investigate(tenant: str, case_id: str, mode: str, model: str, timeout_s: int
         "--output-format", "stream-json", "--verbose",
     ]  # fmt: skip
     env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "CLAUDECODE")}
+    # Wait for Rootproof's server. Without its tools the lead can only give up.
+    env |= {"MCP_CONNECTION_NONBLOCKING": "0", "MCP_CONNECT_TIMEOUT_MS": "60000"}
     with tempfile.TemporaryDirectory(prefix="rootproof-run-") as empty:
         try:
             done = subprocess.run(
@@ -198,6 +200,10 @@ def main() -> int:
         kept = args.transcripts / f"{args.case}-{args.mode}-{case_id}.jsonl"
         kept.write_text("\n".join(map(json.dumps, messages)))
     result = result_of(args.case, args.mode, case_id, messages)
+    if not result["tool_calls"]:
+        # The session never reached the case, so this says nothing about the agents.
+        print(f"broken: {args.case} {args.mode}: the case was never opened", file=sys.stderr)
+        return 3
     line = {"at": began.isoformat(timespec="seconds"), "seconds": seconds} | result
     with args.out.open("a") as out:
         out.write(json.dumps(line) + "\n")
