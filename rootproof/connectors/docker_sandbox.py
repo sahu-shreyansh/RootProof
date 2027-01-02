@@ -5,6 +5,9 @@ machine is not on it either. Two containers sit there: the Playwright server, an
 is also on the shop's network. The relay forwards two things, both fixed when it starts: the
 browser's requests to the shop's pages, and this machine's calls to the Playwright server.
 
+The other containers on the shop's network can reach the relay too. So the server answers only at
+a path that is a secret, new for every run, which is never logged or put in an error.
+
 Which network and address the shop has is set by whoever runs Rootproof, never by an agent.
 """
 
@@ -17,7 +20,7 @@ import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from rootproof.connectors.browser import BrowserFailure
@@ -32,7 +35,8 @@ START_S = 60
 
 @dataclass(frozen=True)
 class Box:
-    server: str  # where the Playwright server is, from this machine
+    # Where the Playwright server is, from this machine. It ends in the run's secret.
+    server: str = field(repr=False)
     app_url: str  # where the shop is, from the browser
 
 
@@ -58,6 +62,7 @@ class DockerSandbox:
         run = secrets.token_hex(6)
         network, browser, relay = f"rp-{run}", f"rp-{run}-browser", f"rp-{run}-relay"
         label = f"{LABEL}={run}"
+        secret = secrets.token_hex(16)
         started: list[subprocess.Popen] = []
         try:
             try:
@@ -71,6 +76,7 @@ class DockerSandbox:
                     ["--network", network, "--shm-size", "512m",
                      "--memory", "1g", "--pids-limit", "512"],
                     ["server"],
+                    given=secret,
                 )  # fmt: skip
                 self._container(
                     started, relay, label, "ready",
@@ -81,7 +87,7 @@ class DockerSandbox:
                 address = _docker("port", relay, "3005/tcp").splitlines()[0]
             except _Refused:
                 raise BrowserFailure(self._why()) from None
-            yield Box(f"ws://{address}/", f"http://{SHOP}:3000")
+            yield Box(f"ws://{address}/{secret}", f"http://{SHOP}:3000")
         finally:
             _remove(started, [browser, relay], network)
 
@@ -134,6 +140,7 @@ class DockerSandbox:
         ready: str,
         options: list[str],
         command: list[str],
+        given: str | None = None,
     ) -> None:
         """Start a container that lives only as long as this process holds its input open."""
         process = subprocess.Popen(  # noqa: S603
@@ -145,6 +152,10 @@ class DockerSandbox:
             stderr=subprocess.STDOUT,
         )  # fmt: skip
         started.append(process)
+        if given:
+            with suppress(OSError):  # it may have ended already, which is seen below
+                process.stdin.write(f"{given}\n".encode())
+                process.stdin.flush()
         seen = threading.Event()
 
         def read() -> None:

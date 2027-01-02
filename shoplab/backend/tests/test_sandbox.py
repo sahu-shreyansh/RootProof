@@ -3,13 +3,17 @@ tests/journeys/test_isolation.py checks what real containers can reach."""
 
 import json
 import os
+import re
+import traceback
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 
 from rootproof.connectors import docker_sandbox
 from rootproof.connectors.browser import BrowserFailure
-from rootproof.connectors.docker_sandbox import DockerSandbox
+from rootproof.connectors.docker_sandbox import Box, DockerSandbox
+from rootproof.connectors.playwright_browser import PlaywrightBrowser
 
 # Writes down each call. What it answers is read from state.json beside it.
 STAND_IN = """#!/usr/bin/env python3
@@ -46,6 +50,9 @@ elif args[0] == "run":
     if role in state["dies"]:
         sys.exit(1)
     print("Listening on ws://[::]:3005/" if role == "server" else "ready", flush=True)
+    given = sys.stdin.readline()
+    with (here / "calls").open("a") as log:
+        log.write(json.dumps(["given", role, given]) + "\\n")
     sys.stdin.read()
     with (here / "calls").open("a") as log:
         log.write(json.dumps(["ended", role]) + "\\n")
@@ -99,7 +106,8 @@ def options(call: list[str], name: str) -> list[str]:
 
 def test_a_run_has_an_isolated_network_and_two_locked_down_containers(docker):
     with DockerSandbox().start() as box:
-        assert (box.server, box.app_url) == ("ws://127.0.0.1:40000/", "http://shop-relay:3000")
+        assert box.server.startswith("ws://127.0.0.1:40000/")
+        assert box.app_url == "http://shop-relay:3000"
 
     [network] = docker.made("network", "create")
     assert "--internal" in network and "--ipv6=false" in network
@@ -123,6 +131,36 @@ def test_a_run_has_an_isolated_network_and_two_locked_down_containers(docker):
     assert options(relay, "--network") == ["rootproof_default", f"name={name},alias=shop-relay"]
     assert options(relay, "-p") == ["127.0.0.1::3005"]
     assert relay[-3:] == ["relay", "3000=frontend:3000", f"3005={name}-browser:3005"]
+
+
+def test_every_run_has_a_secret_that_only_the_server_and_rootproof_know(docker):
+    servers = []
+    for _ in range(2):
+        with DockerSandbox().start() as box:
+            servers.append(box.server)
+            assert box.server.split("/")[-1] not in repr(box)
+
+    first, second = (server.split("/")[-1] for server in servers)
+    assert re.fullmatch(r"[0-9a-f]{32}", first) and first != second
+    # The server gets it on its input, so it is on no command line.
+    assert [call[1:] for call in docker.made("given", "server")] == [
+        ["server", f"{first}\n"],
+        ["server", f"{second}\n"],
+    ]
+    for secret in (first, second):
+        assert not [c for c in docker.calls() if c[0] != "given" and secret in " ".join(c)]
+
+
+def test_a_server_that_cannot_be_reached_is_an_error_without_its_address():
+    class Nowhere:
+        @contextmanager
+        def start(self):
+            yield Box("ws://127.0.0.1:1/0123456789abcdef", "http://shop-relay:3000")
+
+    with pytest.raises(BrowserFailure) as failure, PlaywrightBrowser(Nowhere()).session("desktop"):
+        pass
+
+    assert "0123456789abcdef" not in "".join(traceback.format_exception(failure.value))
 
 
 def test_every_run_has_names_of_its_own(docker):

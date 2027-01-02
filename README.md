@@ -166,7 +166,8 @@ Each run starts two containers and a network of their own, and removes them afte
 - a **relay**, which forwards the browser to the shop's pages, and Rootproof to the browser.
 
 The browser can open the shop's pages and, through them, its API. It can't reach the flag
-service, the databases, Redis, Tempo, Loki, this machine or the internet. If Docker is missing,
+service, the databases, Redis, Tempo, Loki, this machine or the internet. Other containers on the
+shop's network can't drive it: its server asks for a secret that is new for every run. If Docker is missing,
 too old or can't start them, the run is an `error` that says why. There is no other browser to
 fall back to. Starting and removing them adds about 4 seconds to a run.
 
@@ -210,7 +211,7 @@ data and every flag is switched off. It never touches Rootproof's database.
 | `make smoke` | On the running stack: buy something, make a payment fail, check the trace and logs | Adds an order; switches flags off |
 | `make e2e` | Browser tests against the running stack | Adds accounts and orders; changes flags and payment settings |
 | `make reset-check` | Check that two resets give identical data | **Erases shop data** |
-| `make journeys` | Journey tests, then all five journeys on both screen sizes. Takes about 20 minutes | **Erases shop data** |
+| `make journeys` | Journey tests, then all five journeys on both screen sizes. Takes about 14 minutes in GitHub Actions, and about 20 on a WSL2 laptop | **Erases shop data** |
 
 `make smoke`, `make e2e` and `make journeys` need `make up` first. Run one of them at a time.
 

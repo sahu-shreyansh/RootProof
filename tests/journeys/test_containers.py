@@ -1,5 +1,6 @@
 """That a run's containers are removed, on real containers. Needs the stack and the image."""
 
+import json
 import os
 import signal
 import subprocess
@@ -99,6 +100,67 @@ def test_the_browser_that_runs_journeys_does_not_reach_this_machine():
             with pytest.raises(Error, match="ERR_CONNECTION_REFUSED"):
                 session.page.goto(f"http://localhost:{port}/")
             session.page = session.page.context.new_page()
+
+
+# What another container on the shop's network can try against a run's relay.
+INTRUDER = """
+const { chromium } = require("/opt/rootproof/node_modules/playwright");
+const [relay, ...paths] = process.argv.slice(1);
+const connects = async (path) => {
+  try {
+    const browser = await chromium.connect(`ws://${relay}:3005${path}`, { timeout: 5000 });
+    await browser.close();
+    return true;
+  } catch { return false; }
+};
+(async () => {
+  const connected = [];
+  for (const path of paths) connected.push(await connects(path));
+  const told = [];
+  for (const path of ["/", "/json", "/json/version"]) {
+    told.push(await fetch(`http://${relay}:3005${path}`).then((r) => r.text(), () => ""));
+  }
+  console.log(JSON.stringify({ connected, told }));
+})();
+"""
+
+
+def test_another_container_on_the_shops_network_cannot_drive_the_browser():
+    with DockerSandbox().start() as box, sync_playwright() as playwright:
+        containers, _ = left()
+        [relay] = [name for name in containers if name.endswith("-relay")]
+        secret = box.server.rsplit("/", 1)[1]
+        without = ["/", "/json", "/" + "0" * 32, f"/{secret}0", f"/{secret[:-1]}"]
+
+        found = json.loads(
+            docker(
+                "run",
+                "--rm",
+                "--network",
+                "rootproof_default",
+                "--entrypoint",
+                "node",
+                IMAGE,
+                "-e",
+                INTRUDER,
+                relay,
+                *without,
+                f"/{secret}",
+            )  # fmt: skip
+        )
+
+        # The last one is the control: with the secret, the same container does get through.
+        assert found["connected"] == [False] * len(without) + [True]
+        assert not [told for told in found["told"] if secret in told]
+        browser = playwright.chromium.connect(box.server, timeout=30_000)
+        assert browser.new_page(base_url=box.app_url).goto("/").status == 200
+        browser.close()
+        # Nor is it written down where a log or a listing of the containers would show it.
+        for name in containers:
+            logs = subprocess.run(["docker", "logs", name], capture_output=True, text=True)
+            assert logs.returncode == 0
+            assert secret not in logs.stdout + logs.stderr
+            assert secret not in docker("inspect", name)
 
 
 HOLD = """
