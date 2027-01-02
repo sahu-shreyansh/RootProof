@@ -94,3 +94,7 @@ One line each, newest last.
 | 2027-01-01 | A finished case refuses every write, including from calls that were already running. | The report would no longer match the case. |
 | 2027-01-01 | With equal findings the outcome names staging; with insufficient evidence, the environment tests ran in, or none. | The design does not say. |
 | 2027-01-01 | A report says several agents took part when a call reported `evidence`, `reproducer` or `skeptic`. | A lead that falls back to doing every job reports `single` and is one agent. |
+| 2027-01-02 | Each browser run has two containers and an isolated network of its own, which replace the browser service in the stack. Docker 28.0 is needed. | The browser service reached every port on the host's localhost, the flag service included. |
+| 2027-01-02 | A relay beside the browser is its only way out, to the shop's pages; the API is reached only as the frontend passes it on. | It keeps the shop as a customer sees it, and gives the browser one address. |
+| 2027-01-02 | The server starts containers with the `docker` command, as the user who runs it. | It needs nothing more installed. That user can already use Docker, which is as good as root. |
+| 2027-01-02 | Leftover containers and networks are removed by a later run, once older than the 10 minutes a run's containers can live, by Docker's clock. | A live run is never touched, even when this machine's clock is wrong. |

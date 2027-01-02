@@ -50,21 +50,6 @@ services:
     depends_on:
       rootproof-postgres: { condition: service_healthy }
 
-  # The browser that Rootproof's test runs drive. It reaches the shop through the client, as
-  # localhost. The version matches the playwright package in pyproject.toml.
-  browser:
-    image: mcr.microsoft.com/playwright:v1.66.1-noble
-    command: npx -y playwright@1.66.1 run-server --host 0.0.0.0 --port 3005
-    init: true
-    ipc: host
-    # Apart from the rest: it must not reach the flag service or the databases.
-    networks: [browser]
-    ports: ["127.0.0.1:3005:3005"]
-    healthcheck:
-      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3005"]
-      interval: 3s
-      retries: 60
-
   redis:
     image: redis:8-alpine
     ports: ["127.0.0.1:6379:6379"]
@@ -125,6 +110,3 @@ volumes:
   minio:
   tempo:
   loki:
-
-networks:
-  browser:

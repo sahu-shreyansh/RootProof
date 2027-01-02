@@ -67,15 +67,20 @@ test with the suspected cause on, off and on again, and the failure has to follo
 
 ShopLab is deliberately buggy and must never be reachable from outside this machine.
 
-You need Git, Docker, [uv](https://docs.astral.sh/uv/), Node 24 and `make`. On Windows, use WSL2
-and keep the repo in the Linux filesystem (for example `~/code`), not under `/mnt/c`.
+You need Git, Docker Engine 28.0 or newer, [uv](https://docs.astral.sh/uv/), Node 24 and `make`.
+On Windows, use WSL2 and keep the repo in the Linux filesystem (for example `~/code`), not under
+`/mnt/c`.
 
 ```sh
 make setup   # install Python and frontend dependencies, and the git hooks
 make up      # build and start everything, and create Rootproof's tables
 ```
 
-The first `make up` also downloads the Playwright browser image, about 2 GB.
+The first `make up` also downloads the Playwright browser image, about 2 GB, and builds
+Rootproof's browser image from it.
+
+If you used an earlier version, `docker rm -f rootproof-browser-1` removes the browser service
+that the stack no longer has.
 
 | Address | What it is |
 | --- | --- |
@@ -121,6 +126,9 @@ The tools are:
 | Telemetry and code | `traces_query`, `logs_query`, `release_at`, `repo_locate` |
 | Evidence | `evidence_list`, `evidence_get` |
 
+Every test run has [a browser of its own in Docker](#the-browser-in-a-test-run), so the user who
+runs `rootproof mcp` must be allowed to use `docker`.
+
 `journey_run` and `cause_verify` reset the shop, so anything done in it by hand is lost.
 `journey_run` can take over a minute, and `cause_verify`, which makes up to three runs, a few
 minutes. A case has three verifications. It finds what can be switched in `shoplab/bugs/`, under
@@ -150,6 +158,32 @@ and Loki at `TEMPO_URL` and `LOKI_URL` (the local stack by default). `repo_locat
 repository (`ROOTPROOF_REPO` points elsewhere) and **shows both sides of each flag branch**, so
 its results are for development only.
 
+## The browser in a test run
+
+Each run starts two containers and a network of their own, and removes them afterwards:
+
+- the **browser**, on an internal network that this machine is not on either;
+- a **relay**, which forwards the browser to the shop's pages, and Rootproof to the browser.
+
+The browser can open the shop's pages and, through them, its API. It can't reach the flag
+service, the databases, Redis, Tempo, Loki, this machine or the internet. Other containers on the
+shop's network can't drive it: its server asks for a secret that is new for every run. If Docker is missing,
+too old or can't start them, the run is an `error` that says why. There is no other browser to
+fall back to. Starting and removing them adds about 4 seconds to a run.
+
+Two settings say where the shop is. Whoever runs Rootproof sets them; no tool can.
+
+| Setting | Default | What it is |
+| --- | --- | --- |
+| `ROOTPROOF_SHOP_NETWORK` | `rootproof_default` | The shop's Docker network |
+| `ROOTPROOF_SHOP_TARGET` | `frontend:3000` | The shop's pages on that network |
+
+**Being allowed to use `docker` is as good as being root on the machine.** Rootproof runs fixed
+`docker` commands, and nothing an agent sends is part of them.
+
+If the server is killed, the containers end within seconds. Their empty network stays until a
+later run finds it more than 10 minutes old and removes it.
+
 ## Commands
 
 Run them from the repo. "Erases shop data" means accounts, carts and orders go back to the seed
@@ -172,11 +206,12 @@ data and every flag is switched off. It never touches Rootproof's database.
 | `make lint` | Check Python style | Kept |
 | `make format` | Fix Python style; rewrites source files | Kept |
 | `make lint-web` | Lint, type check and unit test the frontend | Kept |
+| `make browser-image` | Build the image for test runs' browsers. `make up` does this for you | Kept |
 | `make secrets` | Scan the git history for secrets | Kept |
 | `make smoke` | On the running stack: buy something, make a payment fail, check the trace and logs | Adds an order; switches flags off |
 | `make e2e` | Browser tests against the running stack | Adds accounts and orders; changes flags and payment settings |
 | `make reset-check` | Check that two resets give identical data | **Erases shop data** |
-| `make journeys` | Journey tests, then all five journeys on both screen sizes. Takes about 5 minutes | **Erases shop data** |
+| `make journeys` | Journey tests, then all five journeys on both screen sizes. Takes about 14 minutes in GitHub Actions, and about 20 on a WSL2 laptop | **Erases shop data** |
 
 `make smoke`, `make e2e` and `make journeys` need `make up` first. Run one of them at a time.
 
@@ -200,8 +235,8 @@ Prefix each with `uv run`.
 environment.
 
 The journeys are `sign_up`, `search`, `add_to_cart`, `checkout` and `order_history`.
-`uv run rootproof journey --help` lists the options. Journeys run in the Playwright server that
-`make up` starts on port 3005.
+`uv run rootproof journey --help` lists the options. Each run has [a browser of its
+own](#the-browser-in-a-test-run).
 
 ## Documentation
 

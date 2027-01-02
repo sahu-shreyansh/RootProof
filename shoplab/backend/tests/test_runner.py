@@ -10,6 +10,7 @@ import pytest
 from shoplab.common import seed
 
 from rootproof.apps import cli
+from rootproof.connectors import docker_sandbox
 from rootproof.connectors.browser import BrowserFailure, SeenRequest
 from rootproof.connectors.test_environment import EnvironmentFailure, ResetDone, RunLockLost
 from rootproof.core.reproduce.runner import Journey, JourneyFailed, Result, run_journey
@@ -144,10 +145,14 @@ def test_the_playwright_versions_match():
     package = json.loads((ROOT / "shoplab/frontend/package.json").read_text())
     makefile = (ROOT / "Makefile").read_text()
     project = (ROOT / "pyproject.toml").read_text()
+    image = (ROOT / "infra/browser.Dockerfile").read_text()
     found = {
         "package.json": package["devDependencies"]["@playwright/test"],
         "Makefile": re.search(r"^PLAYWRIGHT_VERSION = (\S+)$", makefile, re.M)[1],
         "pyproject.toml": re.search(r'"playwright==([\d.]+)"', project)[1],
+        "browser.Dockerfile image": re.search(r"playwright:v([\d.]+)-", image)[1],
+        "browser.Dockerfile package": re.search(r" playwright@([\d.]+)", image)[1],
+        "docker_sandbox.py": docker_sandbox.IMAGE.split(":")[1],
     }
     assert len(set(found.values())) == 1, found
 

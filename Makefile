@@ -9,7 +9,7 @@ setup: ## Install Python and frontend dependencies, and the git hooks
 	cd shoplab/frontend && npm ci
 	uv run pre-commit install
 
-up: ## Build and start everything, and migrate Rootproof's database
+up: browser-image ## Build and start everything, and migrate Rootproof's database
 	docker compose up -d --build --wait
 	docker compose run --rm -T --build rootproof-migrate </dev/null
 
@@ -44,8 +44,10 @@ e2e: ## Browser tests against the running stack
 reset-check: ## Check on the running stack that two resets give identical data (erases it)
 	uv run python scripts/reset_check.py
 
-journeys: ## Run the journeys on the running stack (erases the shop's data)
-	docker compose up -d --wait browser
+browser-image: ## Build the image that test runs' browsers start from
+	docker build -q -t rootproof-browser:$(PLAYWRIGHT_VERSION) -f infra/browser.Dockerfile infra
+
+journeys: browser-image ## Run the journeys on the running stack (erases the shop's data)
 	uv run pytest -q tests/journeys && uv run rootproof journey all --device both
 
 secrets: ## Scan the whole git history for secrets
