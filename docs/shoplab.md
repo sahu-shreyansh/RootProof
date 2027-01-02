@@ -111,8 +111,8 @@ uv run rootproof journey checkout --assert \
 
 `make journeys` also runs the five records in [`bugs/`](../shoplab/bugs/), with each flag off and on.
 
-`make journeys` runs them all on both screen sizes, in a Playwright server in Docker on port 3005.
-For one of them, with that server running:
+`make journeys` runs them all on both screen sizes, each run in a browser container of its own
+that reaches only the shop's pages. For one of them, with the stack up:
 `uv run rootproof journey checkout --device mobile --coupon WELCOME10 --json`.
 A run leaves the shop as it ended, including its payment outcome, until the next reset.
 

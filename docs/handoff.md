@@ -76,9 +76,12 @@ and `shoplab/bugs/` holds a ground-truth record for `B001` to `B005`.
    tables (`rootproof migrate`) are done. A reset applies a scenario's flags, not stopped
    services, and `rootproof scenario set --stop` is not built yet.
    `case new --screenshot` is in the design but not built yet.
-2. The "Short-lived Docker worker" row must cut the browser off from the flag service. The
-   browser has a network of its own, but it reaches the host's `localhost` through the Python
-   client, so it could still reach the service that way; the journeys just don't call it.
+2. The "Short-lived Docker worker" row is done: each browser run has containers of its own that
+   reach only the shop's pages ([design](design/v1.md#the-browsers-containers)). It needs Docker
+   28.0. `tests/journeys/test_isolation.py` and `test_containers.py` check it on real containers.
+   For packaging (week 5): a server shipped as a Docker image would need the Docker socket.
+3. The second cause, the orders worker being down, in a pull request of its own: a reset that
+   stops services, `rootproof scenario set --stop`, and a `{service}` suspect in `cause_verify`.
 
 Notes on the frontend:
 
